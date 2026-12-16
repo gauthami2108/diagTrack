@@ -4415,3 +4415,47 @@ class Phase34Tests(Base):
         self.assertEqual((card["claims_open"], card["claims_stuck"]), (1, 1))
         self.assertGreaterEqual(card["needs"], 2)
         self.assertContains(self.client.get(reverse("home")), "to do")
+
+
+class RequesterScopeTests(Base):
+    """A requester with Assigned departments raises only for those; the home cards count only their own tickets."""
+
+    def setUp(self):
+        self.req.departments.set([self.it])
+        self.client.force_login(self.req)
+
+    def test_category_list_shows_only_assigned_departments(self):
+        page = self.client.get(reverse("ticket_new"))
+        self.assertEqual(set(page.context["grouped"]), {"IT"})
+        self.assertIn(str(self.printer.pk), page.context["meta"])
+        self.assertNotIn(str(self.aircon.pk), page.context["meta"])
+
+    def test_crafted_post_for_another_department_is_refused(self):
+        resp = self.client.post(reverse("ticket_new"), {
+            "centre": self.kkp.pk, "category": self.aircon.pk, "subject": "AC", "description": "Too warm"})
+        self.assertContains(resp, "Choose what the issue is about.")
+        self.assertFalse(Ticket.objects.exists())
+
+    def test_requester_with_no_departments_keeps_the_full_list(self):
+        self.req.departments.clear()
+        page = self.client.get(reverse("ticket_new"))
+        self.assertIn(str(self.aircon.pk), page.context["meta"])
+
+    def test_home_counts_completed_and_on_hold_for_own_tickets_only(self):
+        done, closed, held, _open = (self.raise_ticket() for _ in range(4))
+        Ticket.objects.filter(pk=done.pk).update(status=Status.RESOLVED)
+        Ticket.objects.filter(pk=closed.pk).update(status=Status.CLOSED)
+        Ticket.objects.filter(pk=held.pk).update(status=Status.ON_HOLD)
+        services.create_ticket(self.other, self.sec, self.printer, "x", "y")  # someone else's, not counted
+        resp = self.client.get(reverse("home"))
+        self.assertEqual(resp.context["mine_done_count"], 2)
+        self.assertEqual(resp.context["mine_hold_count"], 1)
+
+    def test_list_filter_accepts_resolved_and_closed_together(self):
+        a, b, c = (self.raise_ticket() for _ in range(3))
+        Ticket.objects.filter(pk=a.pk).update(status=Status.RESOLVED)
+        Ticket.objects.filter(pk=b.pk).update(status=Status.CLOSED)
+        resp = self.client.get(reverse("ticket_list") + "?view=mine&status=resolved,closed")
+        self.assertContains(resp, a.number)
+        self.assertContains(resp, b.number)
+        self.assertNotContains(resp, c.number)

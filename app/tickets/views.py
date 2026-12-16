@@ -52,6 +52,8 @@ def home(request):
     now = timezone.now()
     mine_open = visible.filter(requester=user, status__in=OPEN_STATUSES)
     to_confirm = visible.filter(requester=user, status=Status.RESOLVED)
+    mine_done_count = visible.filter(requester=user, status__in=[Status.RESOLVED, Status.CLOSED]).count()
+    mine_hold_count = visible.filter(requester=user, status=Status.ON_HOLD).count()
     work = visible.filter(assignee=user, status__in=OPEN_STATUSES).order_by("resolution_due")
     ctx = {
         "head": reports.headline(visible, now),
@@ -68,6 +70,8 @@ def home(request):
         "greeting": "Good morning" if timezone.localtime().hour < 12 else
                     "Good afternoon" if timezone.localtime().hour < 17 else "Good evening",
         "mine_open_count": mine_open.count(),
+        "mine_done_count": mine_done_count,
+        "mine_hold_count": mine_hold_count,
     }
     from .views_insurance import home_card
     ctx["insurance"] = home_card(user)
@@ -77,11 +81,24 @@ def home(request):
 # --------------------------------------------------------------------------
 # Raise a ticket
 # --------------------------------------------------------------------------
+def _raisable_categories(user):
+    """Categories this person may raise a ticket under.
+
+    A requester who has been given Assigned departments can raise only for those departments.
+    A requester with none ticked, and every other role, keeps the full list as before."""
+    cats = Category.objects.filter(active=True, department__active=True)
+    if user.role == User.REQUESTER and not user.is_superuser:
+        dept_ids = list(user.departments.values_list("id", flat=True))
+        if dept_ids:
+            cats = cats.filter(department_id__in=dept_ids)
+    return cats
+
+
 def _raise_context(user, equipment=None):
     centres = list(user.centres.filter(active=True)) or list(Centre.objects.filter(active=True))
     if equipment is not None and equipment.centre not in centres:
         centres.append(equipment.centre)  # scanned a machine at another centre
-    cats = Category.objects.filter(active=True, department__active=True).select_related("department").prefetch_related("fields")
+    cats = _raisable_categories(user).select_related("department").prefetch_related("fields")
     meta = {str(c.pk): {
         "department": c.department.name, "priority": c.get_default_priority_display(),
         "equipment": c.asks_equipment, "describe": c.asks_description,
@@ -118,7 +135,7 @@ def ticket_new(request):
         p = request.POST
         errors = []
         centre = next((c for c in ctx["centres"] if str(c.pk) == p.get("centre")), None)
-        category = Category.objects.filter(pk=p.get("category") or 0, active=True).first()
+        category = _raisable_categories(user).filter(pk=p.get("category") or 0).first()
         subject, description = p.get("subject", "").strip(), p.get("description", "").strip()
         if not centre:
             errors.append("Choose the centre.")
@@ -193,7 +210,7 @@ def _filtered(request, default_open=True):
     qs = _scope(user, view)
     state = g.get("state", "open" if default_open else "any")
     if g.get("status"):
-        qs = qs.filter(status=g["status"])
+        qs = qs.filter(status__in=[x for x in g["status"].split(",") if x])
     elif state == "open":
         qs = qs.filter(status__in=OPEN_STATUSES)
     elif state == "done":

@@ -21,7 +21,7 @@
     <label><input type="radio" name="state" value="done" {% if state == 'done' %}checked{% endif %}><span>Finished</span></label>
     <label><input type="radio" name="state" value="any" {% if state == 'any' %}checked{% endif %}><span>All</span></label>
   </div>
-  <select name="status" aria-label="Status"><option value="">Any status</option>{% for k, l in statuses %}<option value="{{ k }}" {% if request.GET.status == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+  <select name="status" aria-label="Status"><option value="">Any status</option><option value="resolved,closed" {% if request.GET.status == "resolved,closed" %}selected{% endif %}>Completed (resolved + closed)</option>{% for k, l in statuses %}<option value="{{ k }}" {% if request.GET.status == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
   <select name="priority" aria-label="Priority"><option value="">Any priority</option>{% for k, l in priorities %}<option value="{{ k }}" {% if request.GET.priority == k %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
   {% if request.user.role != 'requester' %}
   <select name="centre" aria-label="Centre"><option value="">Any centre</option>{% for c in centres %}<option value="{{ c.pk }}" {% if request.GET.centre == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>

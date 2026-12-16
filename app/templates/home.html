@@ -22,6 +22,8 @@
   <div class="hero-stats hero-stats-s">
     <a href="{% url 'ticket_list' %}?view=mine"><span class="hs-n" data-count>{{ mine_open_count }}</span><span>Open</span></a>
     <a href="{% url 'ticket_list' %}?view=mine&status=resolved" class="{% if to_confirm %}is-warn{% endif %}"><span class="hs-n" data-count>{{ to_confirm|length }}</span><span>To confirm</span></a>
+    <a href="{% url 'ticket_list' %}?view=mine&status=on_hold"><span class="hs-n" data-count>{{ mine_hold_count }}</span><span>On hold</span></a>
+    <a href="{% url 'ticket_list' %}?view=mine&status=resolved,closed"><span class="hs-n" data-count>{{ mine_done_count }}</span><span>Completed</span></a>
   </div>
   {% endif %}
 </section>

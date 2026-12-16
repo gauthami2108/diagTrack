@@ -346,7 +346,8 @@ main { padding: 28px 30px 48px; width: 100%; max-width: 1500px; flex: 1; }
 .hero-date { font-size: 13px; color: #8ea1b9 !important; }
 .hero .btn-hero { margin-top: 8px; }
 .hero-stats { position: relative; display: grid; grid-template-columns: repeat(3, minmax(118px, 1fr)); gap: 1px; background: rgba(255,255,255,.08); border-radius: 14px; overflow: hidden; backdrop-filter: blur(6px); }
-.hero-stats-s { grid-template-columns: repeat(2, minmax(118px, 1fr)); }
+.hero-stats-s { grid-template-columns: repeat(4, minmax(100px, 1fr)); }
+@media (max-width: 520px) { .hero-stats-s { grid-template-columns: repeat(2, minmax(100px, 1fr)); } }
 .hero-stats a { display: flex; flex-direction: column; gap: 3px; padding: 14px 18px; background: rgba(11, 23, 38, .55); color: #c3cfde; font-size: 12.5px; transition: background .15s; }
 .hero-stats a:hover { background: rgba(255,255,255,.08); text-decoration: none; }
 .hs-n { font: 600 32px/1 "Plex Cond", sans-serif; color: #fff; font-variant-numeric: tabular-nums; }
