@@ -4653,3 +4653,13 @@ class EmployeeRecordsTests(Base):
             "employee_access": "manage", "active": "on"})
         self.req.refresh_from_db()
         self.assertEqual(self.req.employee_access, "manage")
+
+    def test_required_fields_are_marked_with_a_star(self):
+        self.client.force_login(self.hr)
+        html = self.client.get(reverse("employee_new")).content.decode()
+        star = '<span class="bad-text" aria-hidden="true">*</span>'
+        for label in ("First name", "Last name", "Gender", "Aadhaar number", "Department", "Position",
+                      "Date hired", "Status", "Work location"):
+            self.assertIn(f"<span>{label} {star}</span>", html, label)
+        self.assertNotIn(f"<span>PAN card number {star}</span>", html)
+        self.assertNotIn(f"<span>Salary (INR) {star}</span>", html)

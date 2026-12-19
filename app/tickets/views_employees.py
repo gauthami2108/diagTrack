@@ -21,6 +21,7 @@ from django.core.paginator import Paginator
 from django.db.models import Q
 from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.safestring import mark_safe
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
@@ -82,6 +83,9 @@ class EmployeeForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         inst = self.instance
+        for field in self.fields.values():  # a red * after the label of every required field
+            if field.required:
+                field.label = mark_safe(f'{field.label or ""} <span class="bad-text" aria-hidden="true">*</span>')
         for name, kind in (("department", "department"), ("position", "position"),
                            ("status", "status"), ("employee_type", "type")):
             qs = EmployeeOption.objects.filter(kind=kind).filter(
