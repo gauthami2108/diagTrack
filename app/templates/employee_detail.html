@@ -1,0 +1,69 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}{{ e.full_name }}{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>{{ e.full_name }}</h1><p class="sub">{{ e.employee_id }} · {{ e.position.name }}, {{ e.department.name }} · {{ e.work_location.name }}{% if not e.active %} · <b class="warn-text">Inactive since {{ e.inactive_on|date:"d M Y" }}</b>{% endif %}</p></div>
+  <div class="head-actions">
+    <a class="btn" href="{% url 'employee_list' %}">All employees</a>
+    {% if full and not reveal %}<a class="btn" href="?reveal=1" title="Show the salary and ID numbers. This is recorded.">{% icon 'eye' %}Show salary and ID numbers</a>{% endif %}
+    {% if can_manage %}<a class="btn btn-primary" href="{% url 'employee_edit' e.pk %}">{% icon 'pencil' %}Edit</a>{% endif %}
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="stack">
+    <section class="panel"><header><h2>Personal</h2></header>
+      {% if e.photo %}<img src="{% url 'employee_photo' e.pk %}" alt="Photo of {{ e.full_name }}" style="width:110px;height:110px;object-fit:cover;border-radius:12px;margin-bottom:12px">{% endif %}
+      <dl class="kv">
+        <div><dt>Name</dt><dd>{{ e.full_name }}</dd></div>
+        {% if e.mobile %}<div><dt>Mobile</dt><dd>{{ e.mobile }}</dd></div>{% endif %}
+        {% if e.email %}<div><dt>Email</dt><dd>{{ e.email }}</dd></div>{% endif %}
+        {% if full %}
+        <div><dt>Gender</dt><dd>{{ e.gender }}</dd></div>
+        {% if e.date_of_birth %}<div><dt>Date of birth</dt><dd>{{ e.date_of_birth|date:"d M Y" }}</dd></div>{% endif %}
+        {% if e.marital_status %}<div><dt>Marital status</dt><dd>{{ e.marital_status }}</dd></div>{% endif %}
+        {% if e.nationality %}<div><dt>Nationality</dt><dd>{{ e.nationality }}</dd></div>{% endif %}
+        {% if e.religion %}<div><dt>Religion</dt><dd>{{ e.religion }}</dd></div>{% endif %}
+        {% if e.landline %}<div><dt>Landline</dt><dd>{{ e.landline }}</dd></div>{% endif %}
+        {% if e.emergency_contact or e.emergency_number %}<div><dt>Emergency contact</dt><dd>{{ e.emergency_contact }} {{ e.emergency_number }}</dd></div>{% endif %}
+        <div><dt>Aadhaar</dt><dd>{% if reveal %}{{ e.aadhaar }}{% else %}{{ e.masked_aadhaar }}{% endif %}</dd></div>
+        {% if e.pan %}<div><dt>PAN</dt><dd>{% if reveal %}{{ e.pan }}{% else %}{{ e.masked_pan }}{% endif %}</dd></div>{% endif %}
+        {% endif %}
+      </dl>
+    </section>
+    {% if full and e.complete_address %}<section class="panel"><header><h2>Address</h2></header><p>{{ e.complete_address }}</p></section>{% endif %}
+  </div>
+  <div class="stack">
+    <section class="panel"><header><h2>Employment</h2></header>
+      <dl class="kv">
+        <div><dt>Department</dt><dd>{{ e.department.name }}</dd></div>
+        <div><dt>Position</dt><dd>{{ e.position.name }}</dd></div>
+        <div><dt>Date hired</dt><dd>{{ e.date_hired|date:"d M Y" }}</dd></div>
+        <div><dt>Status</dt><dd>{{ e.status.name }}</dd></div>
+        {% if e.employee_type %}<div><dt>Type</dt><dd>{{ e.employee_type.name }}</dd></div>{% endif %}
+        <div><dt>Work location</dt><dd>{{ e.work_location.name }}</dd></div>
+        {% if full %}
+        {% if e.salary %}<div><dt>Salary (INR)</dt><dd>{% if reveal %}{{ e.salary }}{% else %}Hidden{% endif %}</dd></div>{% endif %}
+        {% if e.probation_end %}<div><dt>Probation ends</dt><dd>{{ e.probation_end|date:"d M Y" }}</dd></div>{% endif %}
+        {% if e.regularization_date %}<div><dt>Regularized</dt><dd>{{ e.regularization_date|date:"d M Y" }}</dd></div>{% endif %}
+        {% endif %}
+        {% if not e.active and e.inactive_reason %}<div><dt>Reason inactive</dt><dd>{{ e.inactive_reason }}</dd></div>{% endif %}
+      </dl>
+    </section>
+    {% if full %}<section class="panel"><header><h2>Documents</h2></header>
+      {% if documents %}<ul class="file-list">{% for d in documents %}<li><a href="{% url 'employee_doc' d.pk %}" target="_blank" rel="noopener">{{ d.name }}</a> <small class="muted">{{ d.created_at|date:"d M Y" }}</small></li>{% endfor %}</ul>{% else %}<p class="muted">No documents yet.</p>{% endif %}
+    </section>{% endif %}
+    {% if can_manage %}<section class="panel"><header><h2>{% if e.active %}Mark inactive{% else %}Inactive{% endif %}</h2></header>
+      <form method="post" action="{% url 'employee_active' e.pk %}">{% csrf_token %}
+        {% if e.active %}<p class="sub">Records are never deleted. An inactive employee stays on file and can be made active again.</p>
+        <label class="field"><span>Reason (optional)</span><input name="reason" maxlength="250" placeholder="For example: resigned"></label>
+        <button class="btn" type="submit" data-confirm="Mark {{ e.full_name }} inactive?">Mark inactive</button>
+        {% else %}<button class="btn" type="submit">Make active again</button>{% endif %}
+      </form>
+    </section>{% endif %}
+  </div>
+</div>
+{% if can_manage %}<section class="panel"><header><h2>Who opened or changed this record</h2></header>
+  {% if log %}<ul class="file-list">{% for l in log %}<li><small class="muted">{{ l.at|date:"d M Y H:i" }}</small> {{ l.actor.display_name|default:"Someone" }}: {{ l.text }}</li>{% endfor %}</ul>{% else %}<p class="muted">Nothing yet.</p>{% endif %}
+</section>{% endif %}
+{% endblock %}

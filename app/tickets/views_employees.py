@@ -1,0 +1,423 @@
+"""
+Employee records (a separate module, like Insurance).
+
+Who sees what (set per user under "Employee records access"; administrators always have full access):
+  View        name, ID, photo, department, position, work location, status, type, mobile, email, date hired.
+              No salary, Aadhaar, PAN, birth date, religion, family, address, probation dates or documents.
+  Manage      everything, and add, edit, mark inactive, upload documents, keep the drop-down lists.
+  Management  with View or Manage set: every detail, read only.
+
+Records are never deleted, only marked inactive. Every open, change, reveal, export and document download is logged
+(the log never holds salary or ID numbers).
+"""
+import io
+import re
+from datetime import date
+from decimal import Decimal, InvalidOperation
+
+from django import forms
+from django.contrib import messages
+from django.core.paginator import Paginator
+from django.db.models import Q
+from django.http import FileResponse, Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from .models import Centre, Employee, EmployeeDocument, EmployeeLog, EmployeeOption
+from .views import _safe, role_required
+from .views_insurance import serve_document
+
+viewer = role_required(lambda u: u.can_view_employees)
+manager = role_required(lambda u: u.can_manage_employees)
+
+DOC_MB, PHOTO_MB = 5, 2
+DOC_SIGNATURES = {"pdf": b"%PDF", "jpg": b"\xff\xd8\xff", "jpeg": b"\xff\xd8\xff", "png": b"\x89PNG"}
+PHOTO_SIGNATURES = {"jpg": b"\xff\xd8\xff", "jpeg": b"\xff\xd8\xff", "png": b"\x89PNG"}
+PAN_RE = re.compile(r"^[A-Z]{5}[0-9]{4}[A-Z]$")
+
+
+def _log(emp, actor, text):
+    EmployeeLog.objects.create(employee=emp, label=f"{emp.full_name} ({emp.employee_id})"[:250], actor=actor, text=text[:500])
+
+
+def check_files(files, signatures, max_mb):
+    problems = []
+    for f in files:
+        ext = f.name.lower().rsplit(".", 1)[-1] if "." in f.name else ""
+        if ext not in signatures:
+            problems.append(f"{f.name}: only {', '.join(sorted({e.upper() for e in signatures}))} files are allowed.")
+            continue
+        if f.size > max_mb * 1024 * 1024:
+            problems.append(f"{f.name}: larger than {max_mb} MB.")
+            continue
+        head = f.read(12)
+        f.seek(0)
+        if not head.startswith(signatures[ext]):
+            problems.append(f"{f.name}: this does not look like a real {ext.upper()} file.")
+    return problems
+
+
+# --------------------------------------------------------------------------
+# Form
+# --------------------------------------------------------------------------
+class EmployeeForm(forms.ModelForm):
+    aadhaar = forms.CharField(label="Aadhaar number", max_length=14, help_text="12 digits.",
+                              widget=forms.TextInput(attrs={"inputmode": "numeric", "autocomplete": "off"}))
+    pan = forms.CharField(label="PAN card number", max_length=10, required=False, help_text="For example ABCDE1234F.",
+                          widget=forms.TextInput(attrs={"autocomplete": "off"}))
+    salary = forms.CharField(label="Salary (INR)", required=False,
+                             widget=forms.TextInput(attrs={"inputmode": "decimal", "autocomplete": "off"}))
+
+    class Meta:
+        model = Employee
+        fields = ["first_name", "last_name", "gender", "date_of_birth", "marital_status", "nationality", "religion",
+                  "mobile", "email", "landline", "emergency_contact", "emergency_number", "aadhaar", "pan",
+                  "department", "position", "date_hired", "status", "employee_type", "work_location", "salary",
+                  "probation_end", "regularization_date",
+                  "house", "street", "locality", "city", "state", "pin_code"]
+        widgets = {k: forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
+                   for k in ("date_of_birth", "date_hired", "probation_end", "regularization_date")}
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        inst = self.instance
+        for name, kind in (("department", "department"), ("position", "position"),
+                           ("status", "status"), ("employee_type", "type")):
+            qs = EmployeeOption.objects.filter(kind=kind).filter(
+                Q(active=True) | Q(pk=getattr(inst, f"{name}_id", None) or 0))
+            self.fields[name].queryset = qs
+            self.fields[name].empty_label = f"Select {name.replace('_', ' ')}"
+        self.fields["work_location"].queryset = Centre.objects.filter(
+            Q(active=True) | Q(pk=inst.work_location_id or 0))
+        self.fields["work_location"].empty_label = "Select work location"
+        self.fields["work_location"].help_text = "The employee ID is made from this location's short code."
+        for n in ("gender", "marital_status", "religion"):
+            self.fields[n].choices = [("", f"Select {n.replace('_', ' ')}")] + list(self.fields[n].choices)[1:]
+        if inst.pk:
+            self.initial["aadhaar"] = inst.aadhaar
+            self.initial["pan"] = inst.pan
+            self.initial["salary"] = inst.salary
+
+    def clean_aadhaar(self):
+        v = re.sub(r"[\s-]", "", self.cleaned_data["aadhaar"])
+        if not re.fullmatch(r"\d{12}", v):
+            raise forms.ValidationError("Enter the 12-digit Aadhaar number.")
+        for other in Employee.objects.exclude(pk=self.instance.pk):
+            if other.aadhaar == v:
+                raise forms.ValidationError(f"This Aadhaar number is already on record ({other.employee_id}).")
+        return v
+
+    def clean_pan(self):
+        v = self.cleaned_data["pan"].strip().upper()
+        if v and not PAN_RE.match(v):
+            raise forms.ValidationError("A PAN looks like ABCDE1234F.")
+        if v:
+            for other in Employee.objects.exclude(pk=self.instance.pk):
+                if other.pan == v:
+                    raise forms.ValidationError(f"This PAN is already on record ({other.employee_id}).")
+        return v
+
+    def clean_salary(self):
+        v = self.cleaned_data["salary"].replace(",", "").replace("₹", "").strip()
+        if not v:
+            return ""
+        try:
+            d = Decimal(v)
+        except InvalidOperation:
+            raise forms.ValidationError("Enter the salary as a number.")
+        if d < 0:
+            raise forms.ValidationError("The salary cannot be negative.")
+        return str(d.quantize(Decimal("0.01")))
+
+    def clean(self):
+        c = super().clean()
+        hired, probation = c.get("date_hired"), c.get("probation_end")
+        if hired and probation and probation < hired:
+            self.add_error("probation_end", "The probation cannot end before the hire date.")
+        reg = c.get("regularization_date")
+        if hired and reg and reg < hired:
+            self.add_error("regularization_date", "The regularization date cannot be before the hire date.")
+        dob = c.get("date_of_birth")
+        if dob and dob >= date.today():
+            self.add_error("date_of_birth", "The date of birth must be in the past.")
+        return c
+
+
+# --------------------------------------------------------------------------
+# List and search
+# --------------------------------------------------------------------------
+def _filtered(request):
+    q = request.GET.get("q", "").strip()
+    show = request.GET.get("show", "active")
+    qs = Employee.objects.select_related("department", "position", "status", "employee_type", "work_location")
+    if show == "active":
+        qs = qs.filter(active=True)
+    elif show == "inactive":
+        qs = qs.filter(active=False)
+    if q:
+        qs = qs.filter(Q(employee_id__icontains=q) | Q(first_name__icontains=q) | Q(last_name__icontains=q))
+    return qs, q, show
+
+
+@viewer
+def employee_list(request):
+    qs, q, show = _filtered(request)
+    page = Paginator(qs, 25).get_page(request.GET.get("page"))
+    return render(request, "employees.html", {
+        "page": page, "q": q, "show": show,
+        "shows": [("active", "Active"), ("inactive", "Inactive"), ("all", "Everyone")],
+        "can_manage": request.user.can_manage_employees,
+    })
+
+
+# --------------------------------------------------------------------------
+# One employee
+# --------------------------------------------------------------------------
+def _get(pk):
+    return get_object_or_404(Employee.objects.select_related(
+        "department", "position", "status", "employee_type", "work_location"), pk=pk)
+
+
+@viewer
+def employee_detail(request, pk):
+    emp = _get(pk)
+    full = request.user.employee_sees_all
+    reveal = full and request.GET.get("reveal") == "1"
+    _log(emp, request.user, "Revealed salary and ID numbers" if reveal else "Opened the record")
+    ctx = {"e": emp, "full": full, "reveal": reveal, "can_manage": request.user.can_manage_employees,
+           "documents": emp.documents.all() if full else [],
+           "log": emp.log.select_related("actor")[:30] if request.user.can_manage_employees else []}
+    return render(request, "employee_detail.html", ctx)
+
+
+def _save_photo(emp, f):
+    emp.photo.save(f.name, f, save=False)
+
+
+def _save_files(emp, files, user):
+    for f in files:
+        EmployeeDocument.objects.create(employee=emp, file=f, name=f.name[:200], size=f.size, uploaded_by=user)
+
+
+def _changes(before, after):
+    out = []
+    for label, old in before.items():
+        if old != after[label]:
+            out.append(f"{label} changed" if label in SECRET else f"{label}: {old or 'none'} → {after[label] or 'none'}")
+    return out
+
+
+SECRET = {"Salary", "Aadhaar", "PAN", "Date of birth", "Religion", "Emergency contact", "Emergency number", "Address"}
+
+
+def _snapshot(e):
+    return {
+        "Name": e.full_name, "Gender": e.gender, "Date of birth": str(e.date_of_birth or ""),
+        "Marital status": e.marital_status, "Nationality": e.nationality, "Religion": e.religion,
+        "Mobile": e.mobile, "Email": e.email, "Landline": e.landline,
+        "Emergency contact": e.emergency_contact, "Emergency number": e.emergency_number,
+        "Aadhaar": e.aadhaar, "PAN": e.pan, "Salary": e.salary,
+        "Department": e.department.name, "Position": e.position.name, "Date hired": str(e.date_hired),
+        "Status": e.status.name, "Type": e.employee_type.name if e.employee_type_id else "",
+        "Work location": e.work_location.name, "Probation end": str(e.probation_end or ""),
+        "Regularization date": str(e.regularization_date or ""), "Address": e.complete_address,
+    }
+
+
+def _form_page(request, form, emp, problems):
+    return render(request, "employee_form.html", {
+        "form": form, "e": emp, "new": emp is None or not emp.pk, "problems": problems,
+        "doc_mb": DOC_MB, "photo_mb": PHOTO_MB,
+        "documents": emp.documents.all() if emp and emp.pk else [],
+    })
+
+
+def _handle(request, emp):
+    new = emp is None
+    form = EmployeeForm(request.POST or None, instance=emp)
+    problems = []
+    if request.method == "POST":
+        files = request.FILES.getlist("files")
+        photo = request.FILES.get("photo")
+        problems += check_files(files, DOC_SIGNATURES, DOC_MB)
+        if photo:
+            problems += check_files([photo], PHOTO_SIGNATURES, PHOTO_MB)
+        if form.is_valid() and not problems:
+            before = None if new else _snapshot(Employee.objects.select_related(
+                "department", "position", "status", "employee_type", "work_location").get(pk=emp.pk))
+            e = form.save(commit=False)
+            if new:
+                e.employee_id = Employee.next_id(e.work_location)
+                e.created_by = request.user
+            e.updated_by = request.user
+            e.aadhaar, e.pan, e.salary = (form.cleaned_data["aadhaar"], form.cleaned_data["pan"],
+                                          form.cleaned_data["salary"])
+            e.save()
+            if photo:
+                _save_photo(e, photo)
+                e.save()
+            _save_files(e, files, request.user)
+            if new:
+                _log(e, request.user, "Added the record")
+                messages.success(request, f"{e.full_name} added as {e.employee_id}.")
+            else:
+                e = _get(e.pk)
+                for line in _changes(before, _snapshot(e)) or ["Saved with no field changes"]:
+                    _log(e, request.user, line)
+                if photo:
+                    _log(e, request.user, "Changed the photo")
+                if files:
+                    _log(e, request.user, "Added documents: " + ", ".join(f.name for f in files))
+                messages.success(request, f"{e.full_name}'s record saved.")
+            return redirect("employee_detail", e.pk)
+    return _form_page(request, form, emp, problems)
+
+
+@manager
+def employee_new(request):
+    return _handle(request, None)
+
+
+@manager
+def employee_edit(request, pk):
+    return _handle(request, _get(pk))
+
+
+@manager
+@require_POST
+def employee_active(request, pk):
+    emp = _get(pk)
+    if emp.active:
+        emp.active, emp.inactive_on = False, date.today()
+        emp.inactive_reason = request.POST.get("reason", "").strip()[:250]
+        _log(emp, request.user, "Marked inactive" + (f": {emp.inactive_reason}" if emp.inactive_reason else ""))
+    else:
+        emp.active, emp.inactive_on, emp.inactive_reason = True, None, ""
+        _log(emp, request.user, "Marked active again")
+    emp.updated_by = request.user
+    emp.save()
+    messages.success(request, f"{emp.full_name} is now {'active' if emp.active else 'inactive'}.")
+    return redirect("employee_detail", emp.pk)
+
+
+# --------------------------------------------------------------------------
+# Files
+# --------------------------------------------------------------------------
+@viewer
+def employee_photo(request, pk):
+    emp = get_object_or_404(Employee, pk=pk)
+    if not emp.photo:
+        raise Http404
+    try:
+        resp = FileResponse(emp.photo.open("rb"), filename=emp.photo.name.rsplit("/", 1)[-1])
+    except FileNotFoundError:
+        raise Http404
+    return _safe(resp)
+
+
+@viewer
+def employee_doc(request, pk):
+    if not request.user.employee_sees_all:
+        raise Http404
+    d = get_object_or_404(EmployeeDocument.objects.select_related("employee"), pk=pk)
+    _log(d.employee, request.user, f"Opened document {d.name}")
+    return serve_document(request, d)
+
+
+@manager
+@require_POST
+def employee_doc_delete(request, pk):
+    d = get_object_or_404(EmployeeDocument.objects.select_related("employee"), pk=pk)
+    _log(d.employee, request.user, f"Removed document {d.name}")
+    emp_pk = d.employee_id
+    d.file.delete(save=False)
+    d.delete()
+    messages.success(request, "Document removed.")
+    return redirect("employee_edit", emp_pk)
+
+
+# --------------------------------------------------------------------------
+# Excel export
+# --------------------------------------------------------------------------
+@viewer
+def employee_export(request):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    rows, q, show = _filtered(request)
+    rows = list(rows)
+    full = request.user.employee_sees_all
+    head = ["Employee ID", "First name", "Last name", "Department", "Position", "Date hired", "Status", "Type",
+            "Work location", "Mobile", "Email", "Active"]
+    if full:
+        head += ["Gender", "Date of birth", "Marital status", "Nationality", "Religion", "Landline",
+                 "Emergency contact", "Emergency number", "Aadhaar", "PAN", "Salary (INR)", "Probation end",
+                 "Regularization date", "Address", "Inactive on"]
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Employees"
+    ws.append(head)
+    for c in ws[1]:
+        c.font = Font(bold=True)
+    for e in rows:
+        line = [e.employee_id, e.first_name, e.last_name, e.department.name, e.position.name, e.date_hired,
+                e.status.name, e.employee_type.name if e.employee_type_id else "", e.work_location.name,
+                e.mobile, e.email, "Yes" if e.active else "No"]
+        if full:
+            line += [e.gender, e.date_of_birth, e.marital_status, e.nationality, e.religion, e.landline,
+                     e.emergency_contact, e.emergency_number, e.aadhaar, e.pan,
+                     float(e.salary) if e.salary else None, e.probation_end, e.regularization_date,
+                     e.complete_address, e.inactive_on]
+        ws.append(line)
+    dates = {"Date hired", "Date of birth", "Probation end", "Regularization date", "Inactive on"}
+    texts = {"Aadhaar", "PAN", "Mobile", "Landline", "Emergency number"}  # text, so Excel keeps leading zeros
+    for i, h in enumerate(head, start=1):
+        letter = ws.cell(1, i).column_letter
+        ws.column_dimensions[letter].width = 18
+        for cell in ws[letter][1:]:
+            if h in dates:
+                cell.number_format = "dd mmm yyyy"
+            elif h in texts:
+                cell.number_format = "@"
+    buf = io.BytesIO()
+    wb.save(buf)
+    EmployeeLog.objects.create(actor=request.user, label="Export",
+                               text=f"Exported {len(rows)} employee record{'s' if len(rows) != 1 else ''}"
+                                    f"{' with all details' if full else ' (limited details)'}")
+    resp = HttpResponse(buf.getvalue(),
+                        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    resp["Content-Disposition"] = f'attachment; filename="employees-{date.today():%Y-%m-%d}.xlsx"'
+    return resp
+
+
+# --------------------------------------------------------------------------
+# Drop-down lists
+# --------------------------------------------------------------------------
+@manager
+def employee_options(request):
+    if request.method == "POST":
+        kind = request.POST.get("kind", "")
+        if kind not in dict(EmployeeOption.KINDS):
+            raise Http404
+        if request.POST.get("do") == "add":
+            name = " ".join(request.POST.get("name", "").split())[:80]
+            if not name:
+                messages.error(request, "Type a name to add.")
+            else:
+                opt, made = EmployeeOption.objects.get_or_create(kind=kind, name=name)
+                if not made and not opt.active:
+                    opt.active = True
+                    opt.save()
+                    messages.success(request, f"{name} is back on the list.")
+                elif made:
+                    messages.success(request, f"{name} added.")
+                else:
+                    messages.info(request, f"{name} is already on the list.")
+        elif request.POST.get("do") == "toggle":
+            opt = get_object_or_404(EmployeeOption, pk=request.POST.get("id") or 0, kind=kind)
+            opt.active = not opt.active
+            opt.save()
+            messages.success(request, f"{opt.name} {'is back on the list' if opt.active else 'hidden from new records'}.")
+        return redirect("employee_options")
+    groups = [(k, label, EmployeeOption.objects.filter(kind=k)) for k, label in EmployeeOption.KINDS]
+    return render(request, "employee_options.html", {"groups": groups})

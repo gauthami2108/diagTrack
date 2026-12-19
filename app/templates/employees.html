@@ -1,0 +1,39 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}Employee records{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div><h1>Employee records</h1><p class="sub">Search by employee ID or name.{% if not request.user.employee_sees_all %} You see limited details: no salary, ID numbers, family details or documents.{% endif %}</p></div>
+  <div class="head-actions">
+    <a class="btn" href="{% url 'employee_export' %}?{{ request.GET.urlencode }}">{% icon 'download' %}Excel</a>
+    {% if can_manage %}<a class="btn" href="{% url 'employee_options' %}">{% icon 'sliders-horizontal' %}Drop-down lists</a>
+    <a class="btn btn-primary" href="{% url 'employee_new' %}">{% icon 'circle-plus' %}Add employee</a>{% endif %}
+  </div>
+</div>
+
+<form class="filters" method="get" data-autosubmit>
+  <input type="search" name="q" value="{{ q }}" placeholder="Employee ID or name" aria-label="Search employees" autofocus>
+  <select name="show" aria-label="Show">{% for v, l in shows %}<option value="{{ v }}" {% if show == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+</form>
+
+{% if page.object_list %}
+<div class="table-wrap"><table class="table">
+  <thead><tr><th>Employee</th><th>Department</th><th>Position</th><th>Work location</th><th>Status</th><th>Hired</th></tr></thead>
+  <tbody>{% for e in page.object_list %}
+  <tr data-href="{% url 'employee_detail' e.pk %}">
+    <td class="cell-title"><a href="{% url 'employee_detail' e.pk %}">{{ e.full_name }}</a><small>{{ e.employee_id }}{% if not e.active %} · <span class="warn-text">Inactive</span>{% endif %}</small></td>
+    <td data-l="Department">{{ e.department.name }}</td>
+    <td data-l="Position">{{ e.position.name }}</td>
+    <td data-l="Work location">{{ e.work_location.name }}</td>
+    <td data-l="Status">{{ e.status.name }}</td>
+    <td data-l="Hired">{{ e.date_hired|date:"d M Y" }}</td>
+  </tr>{% endfor %}</tbody>
+</table></div>
+<div class="pagination" style="display:flex; justify-content:center; gap:0.5rem; margin-top:1rem;">
+  {% if page.has_previous %}<a class="btn btn-s" href="?q={{ q|urlencode }}&show={{ show }}&page={{ page.previous_page_number }}">Previous</a>{% endif %}
+  <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }} · {{ page.paginator.count }} employee{{ page.paginator.count|pluralize }}</span>
+  {% if page.has_next %}<a class="btn btn-s" href="?q={{ q|urlencode }}&show={{ show }}&page={{ page.next_page_number }}">Next</a>{% endif %}
+</div>
+{% else %}
+<div class="empty-big">{% icon 'users' %}<h2>No employees found</h2><p>{% if q %}Nothing matches "{{ q }}". Check the ID or spelling, or choose Everyone to include inactive employees.{% elif can_manage %}Use Add employee to record the first one.{% else %}No records yet. Ask the HR team to add them.{% endif %}</p></div>
+{% endif %}
+{% endblock %}

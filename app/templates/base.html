@@ -52,6 +52,10 @@ d.dataset.theme=t;if(localStorage.getItem('dt-nav')==='mini')d.dataset.nav='mini
       {% if r == 'requester' and not request.user.is_superuser %}<p class="nav-group">Oversee</p>{% endif %}
       <a href="{% url 'insurance_list' %}" data-tooltip="Insurance" {% if p|slice:":9" == 'insurance' %}aria-current="page"{% endif %}>{% icon 'shield-check' %}<span>Insurance</span></a>
       {% endif %}
+      {% if request.user.can_view_employees %}
+      {% if r == 'requester' and not request.user.is_superuser and not request.user.can_view_insurance %}<p class="nav-group">Oversee</p>{% endif %}
+      <a href="{% url 'employee_list' %}" data-tooltip="Employee records" {% if p|slice:":8" == 'employee' %}aria-current="page"{% endif %}>{% icon 'users' %}<span>Employee records</span></a>
+      {% endif %}
       {% if request.user.is_admin %}
       <p class="nav-group">Administer</p>
       <a href="{% url 'masters_hub' %}" data-tooltip="Masters and rules" {% if p == 'masters_hub' %}aria-current="page"{% endif %}>{% icon 'sliders-horizontal' %}<span>Masters and rules</span></a>
@@ -157,6 +161,7 @@ d.dataset.theme=t;if(localStorage.getItem('dt-nav')==='mini')d.dataset.nav='mini
   {"t":"Reports","u":"{% url 'reports' %}","i":"file-text"},
   {"t":"Equipment","u":"{% url 'equipment_list' %}","i":"scan-line"},
   {% if request.user.can_view_insurance %}{"t":"Insurance","u":"{% url 'insurance_list' %}","i":"shield-check"},{% endif %}{% endif %}
+  {% if request.user.can_view_employees %}{"t":"Employee records","u":"{% url 'employee_list' %}","i":"users"},{% endif %}
   {% if request.user.is_admin %}{"t":"Masters and rules","u":"{% url 'masters_hub' %}","i":"sliders-horizontal"},
   {"t":"Import from Excel","u":"{% url 'import_page' %}","i":"upload"},
   {"t":"Backups","u":"{% url 'backups' %}","i":"hard-drive"},

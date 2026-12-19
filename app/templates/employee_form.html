@@ -1,0 +1,46 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}{% if new %}Add employee{% else %}Edit {{ e.full_name }}{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>{% if new %}Add employee{% else %}Edit {{ e.full_name }}{% endif %}</h1>
+  <p class="sub">{% if new %}The employee ID is made from the work location when you save.{% else %}Employee ID {{ e.employee_id }}. It does not change if the work location changes.{% endif %} Fields marked * are required.</p></div></div>
+<form class="form-card" method="post" enctype="multipart/form-data" novalidate>
+  {% csrf_token %}
+  {% if problems or form.errors %}<div class="callout callout-bad" role="alert">{% icon 'circle-alert' %}<div><strong>The record was not saved.</strong><ul>{% for x in problems %}<li>{{ x }}</li>{% endfor %}{% for x in form.non_field_errors %}<li>{{ x }}</li>{% endfor %}</ul>{% if form.errors and not problems %}<p class="sub">Check the marked fields below.</p>{% endif %}</div></div>{% endif %}
+
+  <h3 class="kv-h">Personal information</h3>
+  <div class="field"><span>Photo</span>
+    <input type="file" name="photo" accept="image/jpeg,image/png,.jpg,.jpeg,.png"><small class="muted">JPG or PNG, up to {{ photo_mb }} MB.{% if e.photo %} A photo is already saved; choosing a new one replaces it.{% endif %}</small></div>
+  <div class="field-row">{% include "_field.html" with f=form.first_name %}{% include "_field.html" with f=form.last_name %}</div>
+  <div class="field-row">{% include "_field.html" with f=form.gender %}{% include "_field.html" with f=form.date_of_birth %}</div>
+  <div class="field-row">{% include "_field.html" with f=form.marital_status %}{% include "_field.html" with f=form.nationality %}</div>
+  {% include "_field.html" with f=form.religion %}
+  <div class="field-row">{% include "_field.html" with f=form.mobile %}{% include "_field.html" with f=form.email %}</div>
+  <div class="field-row">{% include "_field.html" with f=form.landline %}{% include "_field.html" with f=form.aadhaar %}</div>
+  <div class="field-row">{% include "_field.html" with f=form.emergency_contact %}{% include "_field.html" with f=form.emergency_number %}</div>
+  {% include "_field.html" with f=form.pan %}
+
+  <h3 class="kv-h">Employment information</h3>
+  <div class="field-row">{% include "_field.html" with f=form.department %}{% include "_field.html" with f=form.position %}</div>
+  <div class="field-row">{% include "_field.html" with f=form.date_hired %}{% include "_field.html" with f=form.status %}</div>
+  <div class="field-row">{% include "_field.html" with f=form.employee_type %}{% include "_field.html" with f=form.work_location %}</div>
+  {% include "_field.html" with f=form.salary %}
+  <div class="field-row">{% include "_field.html" with f=form.probation_end %}{% include "_field.html" with f=form.regularization_date %}</div>
+  <p class="sub">Department, position, status and type come from the <a href="{% url 'employee_options' %}">drop-down lists</a>.</p>
+
+  <h3 class="kv-h">Address</h3>
+  <div class="field-row">{% include "_field.html" with f=form.house %}{% include "_field.html" with f=form.street %}</div>
+  <div class="field-row">{% include "_field.html" with f=form.locality %}{% include "_field.html" with f=form.city %}</div>
+  <div class="field-row">{% include "_field.html" with f=form.state %}{% include "_field.html" with f=form.pin_code %}</div>
+
+  <h3 class="kv-h">Scanned documents</h3>
+  <div class="field"><label class="drop" data-drop>
+      <input type="file" name="files" multiple accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png">
+      {% icon 'upload' %}<span><b>Add biodata, ID proofs, certificates</b><small>PDF, JPG or PNG. Up to {{ doc_mb }} MB each. You can choose several files.</small></span></label>
+    <ul class="file-list" data-file-list></ul></div>
+  {% if documents %}<ul class="file-list">{% for d in documents %}
+    <li><a href="{% url 'employee_doc' d.pk %}" target="_blank" rel="noopener">{{ d.name }}</a>
+      <form method="post" action="{% url 'employee_doc_delete' d.pk %}" style="display:inline">{% csrf_token %}<button class="btn btn-s btn-ghost" type="submit" data-confirm="Remove {{ d.name }}? This cannot be undone.">Remove</button></form></li>{% endfor %}</ul>{% endif %}
+
+  <div class="form-foot"><a class="btn" href="{% if new %}{% url 'employee_list' %}{% else %}{% url 'employee_detail' e.pk %}{% endif %}">Cancel</a><button class="btn btn-primary" type="submit">{% if new %}Save record{% else %}Save changes{% endif %}</button></div>
+</form>
+{% endblock %}

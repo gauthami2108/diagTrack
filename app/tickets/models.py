@@ -19,6 +19,7 @@ class Centre(models.Model):
     city = models.CharField(max_length=80, blank=True)
     active = models.BooleanField(default=True, help_text="Untick to hide a closed centre. Its old tickets stay.")
     next_seq = models.PositiveIntegerField(default=1, editable=False)
+    next_emp_seq = models.PositiveIntegerField(default=1, editable=False)
 
     class Meta:
         ordering = ["name"]
@@ -130,6 +131,15 @@ class User(AbstractUser):
     insurance_access = models.CharField(
         max_length=10, blank=True, default="", choices=INSURANCE_ACCESS,
         help_text="Who may see the Insurance register. Administrators always have full access.")
+    EMPLOYEE_ACCESS = [
+        ("", "No access"),
+        ("view", "View: limited details (no salary, ID numbers, documents)"),
+        ("manage", "Manage: all details, add, edit and mark inactive"),
+    ]
+    employee_access = models.CharField(
+        max_length=10, blank=True, default="", choices=EMPLOYEE_ACCESS,
+        help_text="Who may open Employee records. Administrators always have full access. "
+                  "Management with access sees every detail but cannot edit.")
     mobile = models.CharField(max_length=15, blank=True,
                               help_text="With country code, for SMS and WhatsApp alerts. Example: 919876543210")
     telegram_chat_id = models.CharField("Telegram chat ID", max_length=60, blank=True,
@@ -173,6 +183,24 @@ class User(AbstractUser):
     @property
     def sees_everything(self):
         return self.is_admin or self.role == self.MANAGEMENT
+
+    @property
+    def employee_level(self):
+        """'admin', 'manage', 'view' or '' (no access)."""
+        return "admin" if self.is_admin else self.employee_access
+
+    @property
+    def can_view_employees(self):
+        return bool(self.employee_level)
+
+    @property
+    def can_manage_employees(self):
+        return self.employee_level in ("admin", "manage")
+
+    @property
+    def employee_sees_all(self):
+        """Salary, ID numbers, personal and family details, documents. Management with access sees them (read only)."""
+        return bool(self.can_manage_employees or (self.role == self.MANAGEMENT and self.employee_access))
 
     @property
     def insurance_level(self):
@@ -1063,3 +1091,155 @@ class MessageTemplate(models.Model):
 
     def __str__(self):
         return f"{self.event} {self.channel}"
+
+
+
+# --------------------------------------------------------------------------
+# Employee records
+# --------------------------------------------------------------------------
+def employee_path(instance, filename):
+    return f"employees/{instance.employee_id}/{timezone.now():%Y%m%d%H%M%S}-{filename}"
+
+
+def employee_photo_path(instance, filename):
+    return f"employees/{instance.pk or 'new'}/photo-{timezone.now():%Y%m%d%H%M%S}-{filename}"
+
+
+class EmployeeOption(models.Model):
+    """An entry in one of the Employee records drop-down lists, kept by people who manage employee records."""
+    DEPARTMENT, POSITION, STATUS, TYPE = "department", "position", "status", "type"
+    KINDS = [(DEPARTMENT, "Department"), (POSITION, "Position or title"),
+             (STATUS, "Employment status"), (TYPE, "Employee type")]
+    kind = models.CharField(max_length=12, choices=KINDS)
+    name = models.CharField(max_length=80)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["kind", "name"]
+        constraints = [models.UniqueConstraint(fields=["kind", "name"], name="uniq_employee_option")]
+
+    def __str__(self):
+        return self.name
+
+
+class Employee(models.Model):
+    GENDERS = [("Female", "Female"), ("Male", "Male"), ("Other", "Other")]
+    MARITAL = [("Single", "Single"), ("Married", "Married"), ("Divorced", "Divorced"), ("Widowed", "Widowed")]
+    RELIGIONS = [(x, x) for x in ("Hindu", "Muslim", "Christian", "Sikh", "Buddhist", "Jain", "Other", "Prefer not to say")]
+
+    employee_id = models.CharField("employee ID", max_length=20, unique=True, editable=False)
+    photo = models.FileField(upload_to=employee_photo_path, max_length=300, blank=True)
+
+    # Personal
+    first_name = models.CharField(max_length=80)
+    last_name = models.CharField(max_length=80)
+    gender = models.CharField(max_length=10, choices=GENDERS)
+    date_of_birth = models.DateField(null=True, blank=True)
+    marital_status = models.CharField(max_length=10, choices=MARITAL, blank=True)
+    nationality = models.CharField(max_length=60, blank=True, default="Indian")
+    religion = models.CharField(max_length=20, choices=RELIGIONS, blank=True)
+    mobile = models.CharField(max_length=20, blank=True)
+    email = models.EmailField(blank=True)
+    landline = models.CharField(max_length=25, blank=True)
+    emergency_contact = models.CharField(max_length=120, blank=True)
+    emergency_number = models.CharField(max_length=20, blank=True)
+    aadhaar = EncryptedTextField("Aadhaar number", blank=True, default="")
+    pan = EncryptedTextField("PAN card number", blank=True, default="")
+
+    # Employment
+    department = models.ForeignKey(EmployeeOption, on_delete=models.PROTECT, related_name="+",
+                                   limit_choices_to={"kind": "department"})
+    position = models.ForeignKey(EmployeeOption, on_delete=models.PROTECT, related_name="+",
+                                 limit_choices_to={"kind": "position"})
+    date_hired = models.DateField()
+    status = models.ForeignKey(EmployeeOption, on_delete=models.PROTECT, related_name="+",
+                               limit_choices_to={"kind": "status"})
+    employee_type = models.ForeignKey(EmployeeOption, null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+                                      limit_choices_to={"kind": "type"})
+    work_location = models.ForeignKey(Centre, on_delete=models.PROTECT, related_name="employees")
+    salary = EncryptedTextField("salary (INR)", blank=True, default="")
+    probation_end = models.DateField(null=True, blank=True)
+    regularization_date = models.DateField(null=True, blank=True)
+
+    # Address
+    house = models.CharField("house, block or lot no.", max_length=120, blank=True)
+    street = models.CharField(max_length=120, blank=True)
+    locality = models.CharField(max_length=120, blank=True)
+    city = models.CharField("city or municipality", max_length=80, blank=True)
+    state = models.CharField("state or province", max_length=80, blank=True)
+    pin_code = models.CharField("PIN or zip code", max_length=10, blank=True)
+
+    # Records are never deleted, only made inactive
+    active = models.BooleanField(default=True)
+    inactive_on = models.DateField(null=True, blank=True)
+    inactive_reason = models.CharField(max_length=250, blank=True)
+
+    created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    updated_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["first_name", "last_name"]
+
+    def __str__(self):
+        return f"{self.full_name} ({self.employee_id})"
+
+    @property
+    def full_name(self):
+        return f"{self.first_name} {self.last_name}".strip()
+
+    @property
+    def complete_address(self):
+        parts = [self.house, self.street, self.locality, self.city, self.state, self.pin_code]
+        return ", ".join(x for x in parts if x)
+
+    @property
+    def masked_aadhaar(self):
+        return ("XXXX XXXX " + self.aadhaar[-4:]) if len(self.aadhaar) >= 4 else ""
+
+    @property
+    def masked_pan(self):
+        return (self.pan[:2] + "XXXXXX" + self.pan[-2:]) if len(self.pan) >= 5 else ""
+
+    @classmethod
+    def next_id(cls, centre):
+        """The next employee ID for a work location: its short code, then a running number (KKP-E0001)."""
+        from django.db import transaction
+        with transaction.atomic():
+            c = Centre.objects.select_for_update().get(pk=centre.pk)
+            while True:
+                number = f"{c.code}-E{c.next_emp_seq:04d}"
+                c.next_emp_seq += 1
+                if not cls.objects.filter(employee_id=number).exists():
+                    break
+            c.save(update_fields=["next_emp_seq"])
+        return number
+
+
+class EmployeeDocument(models.Model):
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="documents")
+    file = models.FileField(upload_to=employee_path, max_length=300)
+    name = models.CharField(max_length=200)
+    size = models.PositiveIntegerField(default=0)
+    uploaded_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["created_at", "pk"]
+
+    @property
+    def is_image(self):
+        return self.name.lower().rsplit(".", 1)[-1] in ("jpg", "jpeg", "png", "webp")
+
+
+class EmployeeLog(models.Model):
+    """Who opened, changed, exported or downloaded what. Sensitive values are never written here."""
+    employee = models.ForeignKey(Employee, null=True, blank=True, on_delete=models.SET_NULL, related_name="log")
+    label = models.CharField(max_length=250, blank=True)
+    actor = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    at = models.DateTimeField(default=timezone.now)
+    text = models.CharField(max_length=500)
+
+    class Meta:
+        ordering = ["-at", "-pk"]

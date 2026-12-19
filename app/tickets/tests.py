@@ -4459,3 +4459,197 @@ class RequesterScopeTests(Base):
         self.assertContains(resp, a.number)
         self.assertContains(resp, b.number)
         self.assertNotContains(resp, c.number)
+
+
+class EmployeeRecordsTests(Base):
+    """Employee records: access levels, hidden details, generated IDs, inactive instead of delete, logs, export."""
+
+    PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 40
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from .models import EmployeeOption
+        cls.hr = User.objects.create_user("hrmaya", password="Demo@12345", role=User.REQUESTER,
+                                          first_name="Maya", employee_access="manage")
+        cls.viewer = User.objects.create_user("vikram", password="Demo@12345", role=User.AGENT,
+                                              first_name="Vikram", employee_access="view")
+        cls.boss = User.objects.create_user("boss", password="Demo@12345", role=User.MANAGEMENT,
+                                            first_name="Boss", employee_access="view")
+        cls.admin = User.objects.create_user("bigadmin", password="Demo@12345", role=User.ADMIN,
+                                             first_name="Admin", is_staff=True, is_superuser=True)
+        o = EmployeeOption.objects
+        cls.dept, _ = o.get_or_create(kind="department", name="Accounts")
+        cls.pos, _ = o.get_or_create(kind="position", name="Accountant")
+        cls.stat = o.filter(kind="status").first()
+
+    def payload(self, **kw):
+        d = {"first_name": "Lakshmi", "last_name": "Rao", "gender": "Female", "date_of_birth": "1992-03-04",
+             "nationality": "Indian", "mobile": "9876500000", "aadhaar": "1234 5678 9012", "pan": "abcde1234f",
+             "department": self.dept.pk, "position": self.pos.pk, "date_hired": "2024-06-01",
+             "status": self.stat.pk, "work_location": self.kkp.pk, "salary": "45,000",
+             "religion": "Hindu", "emergency_contact": "Ravi", "emergency_number": "9000000000",
+             "house": "12-3", "city": "Hyderabad", "pin_code": "500072"}
+        d.update(kw)
+        return d
+
+    def add(self, user=None, **kw):
+        from .models import Employee
+        self.client.force_login(user or self.hr)
+        resp = self.client.post(reverse("employee_new"), self.payload(**kw))
+        return resp, Employee.objects.order_by("-pk").first()
+
+    # --- access ---
+    def test_no_access_user_cannot_open_anything(self):
+        self.client.force_login(self.req)
+        for name in ("employee_list", "employee_new", "employee_export", "employee_options"):
+            self.assertEqual(self.client.get(reverse(name)).status_code, 403, name)
+
+    def test_view_user_cannot_add_edit_or_deactivate(self):
+        _, e = self.add()
+        self.client.force_login(self.viewer)
+        self.assertEqual(self.client.get(reverse("employee_new")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("employee_edit", args=[e.pk])).status_code, 403)
+        self.assertEqual(self.client.post(reverse("employee_active", args=[e.pk])).status_code, 403)
+        self.assertEqual(self.client.get(reverse("employee_options")).status_code, 403)
+
+    def test_management_reads_everything_but_cannot_edit(self):
+        _, e = self.add()
+        self.client.force_login(self.boss)
+        page = self.client.get(reverse("employee_detail", args=[e.pk]) + "?reveal=1")
+        self.assertContains(page, "123456789012")
+        self.assertContains(page, "45000.00")
+        self.assertEqual(self.client.get(reverse("employee_edit", args=[e.pk])).status_code, 403)
+
+    # --- hidden details ---
+    def test_view_user_sees_only_limited_details(self):
+        _, e = self.add()
+        self.client.force_login(self.viewer)
+        page = self.client.get(reverse("employee_detail", args=[e.pk]) + "?reveal=1")
+        self.assertContains(page, "Lakshmi Rao")
+        self.assertContains(page, "Accountant")
+        for secret in ("123456789012", "9012", "ABCDE1234F", "45000", "1992", "Hindu", "Ravi", "9000000000", "12-3", "500072"):
+            self.assertNotContains(page, secret)
+
+    def test_view_user_export_has_no_sensitive_columns(self):
+        import io
+        from openpyxl import load_workbook
+        self.add()
+        self.client.force_login(self.viewer)
+        wb = load_workbook(io.BytesIO(self.client.get(reverse("employee_export")).content))
+        header = [c.value for c in wb.active[1]]
+        self.assertIn("Employee ID", header)
+        for h in ("Aadhaar", "PAN", "Salary (INR)", "Date of birth", "Address"):
+            self.assertNotIn(h, header)
+
+    def test_manage_export_has_all_columns(self):
+        import io
+        from openpyxl import load_workbook
+        self.add()
+        self.client.force_login(self.hr)
+        wb = load_workbook(io.BytesIO(self.client.get(reverse("employee_export")).content))
+        ws = wb.active
+        header = [c.value for c in ws[1]]
+        row = dict(zip(header, [c.value for c in ws[2]]))
+        self.assertEqual(row["Aadhaar"], "123456789012")
+        self.assertEqual(row["PAN"], "ABCDE1234F")
+        self.assertEqual(row["Salary (INR)"], 45000.0)
+
+    def test_view_user_cannot_open_documents(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        self.client.force_login(self.hr)
+        self.client.post(reverse("employee_new"), {
+            **self.payload(), "files": SimpleUploadedFile("id.png", self.PNG, "image/png")})
+        from .models import EmployeeDocument
+        d = EmployeeDocument.objects.get()
+        self.assertEqual(self.client.get(reverse("employee_doc", args=[d.pk])).status_code, 200)
+        self.client.force_login(self.viewer)
+        self.assertEqual(self.client.get(reverse("employee_doc", args=[d.pk])).status_code, 404)
+
+    # --- saving ---
+    def test_id_is_made_from_the_work_location_and_counts_up(self):
+        _, a = self.add()
+        _, b = self.add(first_name="Meera", aadhaar="2222 3333 4444", pan="")
+        _, c = self.add(first_name="Sunil", aadhaar="5555 6666 7777", pan="", work_location=self.sec.pk)
+        self.assertEqual((a.employee_id, b.employee_id, c.employee_id), ("KKP-E0001", "KKP-E0002", "SEC-E0001"))
+
+    def test_sensitive_values_are_encrypted_in_the_database(self):
+        from django.db import connection
+        _, e = self.add()
+        with connection.cursor() as cur:
+            cur.execute("select aadhaar, pan, salary from tickets_employee where id=%s", [e.pk])
+            raw = cur.fetchone()
+        for v in raw:
+            self.assertTrue(v.startswith("enc1:"))
+            self.assertNotIn("1234", v)
+
+    def test_bad_and_duplicate_numbers_are_refused(self):
+        from .models import Employee
+        self.add()
+        _, _ = self.add(first_name="Dup", aadhaar="1234 5678 9012", pan="")
+        self.assertEqual(Employee.objects.count(), 1)
+        self.add(first_name="Short", aadhaar="12345", pan="")
+        self.add(first_name="BadPan", aadhaar="9999 8888 7777", pan="ABC")
+        self.assertEqual(Employee.objects.count(), 1)
+
+    def test_fake_photo_is_refused(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .models import Employee
+        self.client.force_login(self.hr)
+        self.client.post(reverse("employee_new"), {
+            **self.payload(), "photo": SimpleUploadedFile("me.png", b"not an image", "image/png")})
+        self.assertFalse(Employee.objects.exists())
+
+    # --- never deleted ---
+    def test_inactive_instead_of_delete(self):
+        _, e = self.add()
+        self.client.post(reverse("employee_active", args=[e.pk]), {"reason": "Resigned"})
+        e.refresh_from_db()
+        self.assertFalse(e.active)
+        self.assertEqual(e.inactive_reason, "Resigned")
+        row = f'data-href="{reverse("employee_detail", args=[e.pk])}"'
+        self.assertNotContains(self.client.get(reverse("employee_list")), row)
+        self.assertContains(self.client.get(reverse("employee_list") + "?show=inactive"), row)
+        self.client.post(reverse("employee_active", args=[e.pk]))
+        e.refresh_from_db()
+        self.assertTrue(e.active)
+
+    # --- search and log ---
+    def test_search_by_id_and_name(self):
+        _, e = self.add()
+        self.add(first_name="Meera", aadhaar="2222 3333 4444", pan="")
+        self.client.force_login(self.viewer)
+        names = lambda r: [x.full_name for x in r.context["page"].object_list]
+        self.assertEqual(names(self.client.get(reverse("employee_list") + "?q=KKP-E0001")), ["Lakshmi Rao"])
+        self.assertEqual(names(self.client.get(reverse("employee_list") + "?q=meer")), ["Meera Rao"])
+
+    def test_activity_is_logged_without_secret_values(self):
+        from .models import EmployeeLog
+        _, e = self.add()
+        self.client.post(reverse("employee_edit", args=[e.pk]), self.payload(salary="60000", mobile="9111111111"))
+        self.client.get(reverse("employee_detail", args=[e.pk]) + "?reveal=1")
+        self.client.get(reverse("employee_export"))
+        text = " | ".join(EmployeeLog.objects.values_list("text", flat=True))
+        self.assertIn("Added the record", text)
+        self.assertIn("Salary changed", text)
+        self.assertIn("Revealed salary and ID numbers", text)
+        self.assertIn("Exported 1 employee record", text)
+        for secret in ("60000", "45000", "123456789012", "ABCDE1234F"):
+            self.assertNotIn(secret, text)
+
+    def test_dropdown_lists_are_kept_by_managers(self):
+        from .models import EmployeeOption
+        self.client.force_login(self.hr)
+        self.client.post(reverse("employee_options"), {"do": "add", "kind": "department", "name": "Housekeeping"})
+        opt = EmployeeOption.objects.get(kind="department", name="Housekeeping")
+        self.client.post(reverse("employee_options"), {"do": "toggle", "kind": "department", "id": opt.pk})
+        opt.refresh_from_db()
+        self.assertFalse(opt.active)
+
+    def test_access_setting_is_saved_from_the_user_form(self):
+        self.client.force_login(self.admin)
+        self.client.post(reverse("masters_action", args=["users"]), {
+            "do": "edit", "id": self.req.pk, "first_name": "Meena", "role": User.REQUESTER,
+            "employee_access": "manage", "active": "on"})
+        self.req.refresh_from_db()
+        self.assertEqual(self.req.employee_access, "manage")

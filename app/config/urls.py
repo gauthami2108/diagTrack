@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.contrib.auth import views as auth
 from django.urls import path
 
-from tickets import views, views_backup, views_import, views_insurance, views_licence
+from tickets import views, views_backup, views_employees, views_import, views_insurance, views_licence
 from tickets.signin import SignInForm
 
 handler403 = "tickets.views.error_403"
@@ -23,6 +23,16 @@ urlpatterns = [
     path("equipment/<int:pk>/", views.equipment_detail, name="equipment_detail"),
     path("equipment/<int:pk>/pm/new/", views.equipment_pm_create, name="equipment_pm_create"),
     path("equipment/pm/<int:pk>/ticket/", views.pm_trigger_ticket, name="pm_trigger_ticket"),
+    path("employees/", views_employees.employee_list, name="employee_list"),
+    path("employees/new/", views_employees.employee_new, name="employee_new"),
+    path("employees/export.xlsx", views_employees.employee_export, name="employee_export"),
+    path("employees/lists/", views_employees.employee_options, name="employee_options"),
+    path("employees/files/<int:pk>/", views_employees.employee_doc, name="employee_doc"),
+    path("employees/files/<int:pk>/delete/", views_employees.employee_doc_delete, name="employee_doc_delete"),
+    path("employees/<int:pk>/", views_employees.employee_detail, name="employee_detail"),
+    path("employees/<int:pk>/edit/", views_employees.employee_edit, name="employee_edit"),
+    path("employees/<int:pk>/active/", views_employees.employee_active, name="employee_active"),
+    path("employees/<int:pk>/photo/", views_employees.employee_photo, name="employee_photo"),
     path("insurance/", views_insurance.insurance_list, name="insurance_list"),
     path("insurance/new/", views_insurance.insurance_new, name="insurance_new"),
     path("insurance/export.xlsx", views_insurance.insurance_export, name="insurance_export"),

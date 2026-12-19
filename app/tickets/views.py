@@ -1525,6 +1525,7 @@ def masters_hub(request):
         ctx["staff"] = staff_list
         ctx["roles"] = User.ROLES
         ctx["insurance_access_choices"] = User.INSURANCE_ACCESS
+        ctx["employee_access_choices"] = User.EMPLOYEE_ACCESS
 
     elif tab == "locks":
         qs = SignInLock.objects.all()
@@ -1873,6 +1874,8 @@ def masters_action(request, section):
             role = p.get("role", User.REQUESTER)
             ins_access = p.get("insurance_access", "")
             ins_access = ins_access if ins_access in dict(User.INSURANCE_ACCESS) else ""
+            emp_access = p.get("employee_access", "")
+            emp_access = emp_access if emp_access in dict(User.EMPLOYEE_ACCESS) else ""
             email = p.get("email", "").strip()
             mobile = p.get("mobile", "").strip()
             telegram_chat_id = p.get("telegram_chat_id", "").strip()
@@ -1885,7 +1888,7 @@ def masters_action(request, section):
             new_u = User.objects.create_user(
                 username=username, password=password, first_name=first_name, last_name=last_name,
                 email=email, mobile=mobile, telegram_chat_id=telegram_chat_id, role=role,
-                insurance_access=ins_access,
+                insurance_access=ins_access, employee_access=emp_access,
             )
             if role == User.ADMIN:
                 new_u.is_staff = new_u.is_superuser = True
@@ -1905,6 +1908,9 @@ def masters_action(request, section):
             ins_access = p.get("insurance_access", target_user.insurance_access)
             if ins_access not in dict(User.INSURANCE_ACCESS):
                 ins_access = target_user.insurance_access
+            emp_access = p.get("employee_access", target_user.employee_access)
+            if emp_access not in dict(User.EMPLOYEE_ACCESS):
+                emp_access = target_user.employee_access
             email = p.get("email", "").strip()
             mobile = p.get("mobile", "").strip()
             telegram_chat_id = p.get("telegram_chat_id", "").strip()
@@ -1915,6 +1921,7 @@ def masters_action(request, section):
             target_user.last_name = last_name
             target_user.role = role
             target_user.insurance_access = ins_access
+            target_user.employee_access = emp_access
             target_user.email = email
             target_user.mobile = mobile
             target_user.telegram_chat_id = telegram_chat_id
