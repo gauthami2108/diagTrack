@@ -1,0 +1,49 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}Import employees{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Import employees from Excel</h1>
+  <p class="sub">Add many employees at once. Everything is checked first and nothing is saved until you confirm.</p></div>
+  <div class="head-actions"><a class="btn" href="{% url 'employee_list' %}">Back to employees</a>
+    <a class="btn" href="{% url 'employee_import_template' %}">{% icon 'download' %}Download the template</a></div></div>
+
+{% if done %}
+<section class="panel"><header><h2>{% icon 'circle-check' %} Import finished</h2></header>
+  <p>{{ done.new }} added, {{ done.update }} updated, {{ done.same }} already up to date.</p>
+  <p class="sub">Now add photos and scanned documents on each employee's page. Delete the Excel file from your computer: it holds Aadhaar numbers and salaries.</p>
+  <p><a class="btn btn-primary" href="{% url 'employee_list' %}">See the employees</a> <a class="btn" href="{% url 'employee_import' %}">Import another file</a></p>
+</section>
+{% elif plan %}
+<section class="panel"><header><h2>{% if plan.errors %}{% icon 'circle-alert' %} The file needs fixing{% elif plan.empty %}Nothing to change{% else %}Ready to import{% endif %}</h2><span class="muted">{{ file_name }}</span></header>
+  <p>{{ plan.new_count }} to add · {{ plan.update_count }} to update · {{ plan.same_count }} already up to date{% if plan.errors %} · <b class="bad-text">{{ plan.errors|length }} with problems</b>{% endif %}</p>
+  {% if plan.errors %}
+  <p class="sub">Nothing was saved. Fix these rows in your file and upload it again.</p>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Row</th><th>Employee</th><th>Problem</th></tr></thead><tbody>
+    {% for r in plan.errors|slice:":200" %}<tr><td data-l="Row">{{ r.number }}</td><td data-l="Employee">{{ r.label }}</td><td data-l="Problem">{% for e in r.errors %}{{ e }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% if plan.errors|length > 200 %}<p class="muted">Showing the first 200 problems.</p>{% endif %}
+  <p><a class="btn" href="{% url 'employee_import' %}">Upload a corrected file</a></p>
+  {% else %}
+  {% if plan.changing %}<div class="table-wrap"><table class="table"><thead><tr><th>Row</th><th>Employee</th><th>What will happen</th></tr></thead><tbody>
+    {% for r in plan.changing|slice:":300" %}<tr><td data-l="Row">{{ r.number }}</td><td data-l="Employee">{{ r.label }}{% if r.employee %} <small class="muted">{{ r.employee.employee_id }}</small>{% endif %}</td>
+      <td data-l="What will happen">{% if r.action == "new" %}Added with a new ID{% else %}Updates: {{ r.changed|join:", " }}{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div>
+  {% if plan.changing|length > 300 %}<p class="muted">Showing the first 300 rows.</p>{% endif %}
+  <form method="post" style="margin-top:1rem">{% csrf_token %}<input type="hidden" name="step" value="import"><input type="hidden" name="token" value="{{ token }}">
+    <button class="btn btn-primary" type="submit">Import {{ plan.changing|length }} employee{{ plan.changing|length|pluralize }}</button>
+    <a class="btn" href="{% url 'employee_import' %}">Cancel</a></form>
+  {% else %}<p class="sub">Every row matches what is already on record.</p><p><a class="btn" href="{% url 'employee_import' %}">Upload another file</a></p>{% endif %}
+  {% endif %}
+</section>
+{% else %}
+<section class="panel"><header><h2>Upload the filled template</h2></header>
+  <ol class="sub">
+    <li>Download the template and type one employee per row. Columns marked * are required.</li>
+    <li>Department, Position, Status and Type must already be on the <a href="{% url 'employee_options' %}">drop-down lists</a>; a name that is not there is refused.</li>
+    <li>A row whose Aadhaar number is already on record updates that employee. Anyone else is added with a new ID.</li>
+  </ol>
+  <form method="post" enctype="multipart/form-data">{% csrf_token %}<input type="hidden" name="step" value="check">
+    <label class="field"><span>Excel file (.xlsx)</span><input type="file" name="file" accept=".xlsx" required></label>
+    <button class="btn btn-primary" type="submit">Check the file</button></form>
+</section>
+{% endif %}
+{% endblock %}

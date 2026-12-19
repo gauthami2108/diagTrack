@@ -80,7 +80,10 @@ class EmployeeForm(forms.ModelForm):
         widgets = {k: forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")
                    for k in ("date_of_birth", "date_hired", "probation_end", "regularization_date")}
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, known=None, **kwargs):
+        # known: {"aadhaar": {number: employee}, "pan": {...}} lets a bulk import check duplicates without
+        # decrypting every record once per row
+        self.known = known
         super().__init__(*args, **kwargs)
         inst = self.instance
         for field in self.fields.values():  # a red * after the label of every required field
@@ -103,23 +106,31 @@ class EmployeeForm(forms.ModelForm):
             self.initial["pan"] = inst.pan
             self.initial["salary"] = inst.salary
 
+    def _clash(self, kind, value):
+        if self.known is not None:
+            other = self.known[kind].get(value)
+            return other if other and other.pk != self.instance.pk else None
+        for other in Employee.objects.exclude(pk=self.instance.pk):
+            if getattr(other, kind) == value:
+                return other
+        return None
+
     def clean_aadhaar(self):
         v = re.sub(r"[\s-]", "", self.cleaned_data["aadhaar"])
         if not re.fullmatch(r"\d{12}", v):
             raise forms.ValidationError("Enter the 12-digit Aadhaar number.")
-        for other in Employee.objects.exclude(pk=self.instance.pk):
-            if other.aadhaar == v:
-                raise forms.ValidationError(f"This Aadhaar number is already on record ({other.employee_id}).")
+        other = self._clash("aadhaar", v)
+        if other:
+            raise forms.ValidationError(f"This Aadhaar number is already on record ({other.employee_id}).")
         return v
 
     def clean_pan(self):
         v = self.cleaned_data["pan"].strip().upper()
         if v and not PAN_RE.match(v):
             raise forms.ValidationError("A PAN looks like ABCDE1234F.")
-        if v:
-            for other in Employee.objects.exclude(pk=self.instance.pk):
-                if other.pan == v:
-                    raise forms.ValidationError(f"This PAN is already on record ({other.employee_id}).")
+        other = self._clash("pan", v) if v else None
+        if other:
+            raise forms.ValidationError(f"This PAN is already on record ({other.employee_id}).")
         return v
 
     def clean_salary(self):
@@ -428,3 +439,77 @@ def employee_options(request):
         return redirect("employee_options")
     groups = [(k, label, EmployeeOption.objects.filter(kind=k)) for k, label in EmployeeOption.KINDS]
     return render(request, "employee_options.html", {"groups": groups})
+
+
+# --------------------------------------------------------------------------
+# Import from Excel
+# --------------------------------------------------------------------------
+IMPORT_MAX_BYTES = 5 * 1024 * 1024
+IMPORT_KEEP_SECONDS = 3600  # an upload holds Aadhaar numbers and salaries, so it does not stay long
+
+
+def _import_folder():
+    import time
+    from . import state
+    folder = state.status_dir() / "employee_imports"
+    folder.mkdir(parents=True, exist_ok=True)
+    for old in folder.glob("*.xlsx"):
+        if time.time() - old.stat().st_mtime > IMPORT_KEEP_SECONDS:
+            old.unlink(missing_ok=True)
+    return folder
+
+
+def _import_path(token):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,64}", token or ""):
+        return None
+    path = _import_folder() / f"{token}.xlsx"
+    return path if path.exists() else None
+
+
+@manager
+def employee_import(request):
+    import secrets
+    from . import employee_import as imp
+    step = request.POST.get("step") if request.method == "POST" else ""
+    if step == "check":
+        upload = request.FILES.get("file")
+        if not upload:
+            messages.error(request, "Choose the Excel file first.")
+            return redirect("employee_import")
+        if upload.size > IMPORT_MAX_BYTES:
+            messages.error(request, "That file is larger than 5 MB.")
+            return redirect("employee_import")
+        data = upload.read()
+        try:
+            plan = imp.read(data)
+        except imp.ImportFileError as exc:
+            messages.error(request, str(exc))
+            return redirect("employee_import")
+        token = secrets.token_urlsafe(24)
+        (_import_folder() / f"{token}.xlsx").write_bytes(data)
+        return render(request, "employee_import.html", {"plan": plan, "token": token, "file_name": upload.name})
+    if step == "import":
+        path = _import_path(request.POST.get("token"))
+        if not path:
+            messages.error(request, "That upload has expired. Upload the file again.")
+            return redirect("employee_import")
+        try:
+            plan = imp.read(path.read_bytes())  # checked again: the records may have changed meanwhile
+        except imp.ImportFileError as exc:
+            messages.error(request, str(exc))
+            return redirect("employee_import")
+        if plan.errors:
+            return render(request, "employee_import.html", {"plan": plan, "token": path.stem, "file_name": "the file"})
+        counts = imp.apply(plan, request.user)
+        path.unlink(missing_ok=True)
+        return render(request, "employee_import.html", {"done": counts})
+    return render(request, "employee_import.html", {})
+
+
+@manager
+def employee_import_template(request):
+    from . import employee_import as imp
+    resp = HttpResponse(imp.template(),
+                        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    resp["Content-Disposition"] = 'attachment; filename="employee-import-template.xlsx"'
+    return resp

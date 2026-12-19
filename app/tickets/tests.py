@@ -4669,3 +4669,134 @@ class EmployeeRecordsTests(Base):
         self.client.post(reverse("employee_active", args=[e.pk]), {"reason": "   "})
         e.refresh_from_db()
         self.assertTrue(e.active)
+
+
+class EmployeeImportTests(Base):
+    """Excel import of employees: all or nothing, unknown list names refused, same Aadhaar updates, new IDs by location."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from .models import EmployeeOption
+        cls.hr = User.objects.create_user("hrimp", password="Demo@12345", role=User.REQUESTER, employee_access="manage")
+        cls.viewer = User.objects.create_user("viewimp", password="Demo@12345", role=User.AGENT, employee_access="view")
+        o = EmployeeOption.objects
+        cls.dept, _ = o.get_or_create(kind="department", name="Accounts")
+        cls.pos, _ = o.get_or_create(kind="position", name="Accountant")
+
+    def sheet(self, *rows, headings=None):
+        import io
+        from openpyxl import Workbook
+        from . import employee_import as imp
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Employees"
+        head = headings or [h for h, *_ in imp.COLUMNS]
+        ws.append(head)
+        for r in rows:
+            ws.append([r.get(h, "") for h in head])
+        buf = io.BytesIO()
+        wb.save(buf)
+        return buf.getvalue()
+
+    def person(self, **kw):
+        d = {"First name": "Lakshmi", "Last name": "Rao", "Gender": "female", "Aadhaar number": "123456789012",
+             "Department": "accounts", "Position": "Accountant", "Date hired": "01/06/2024",
+             "Employment status": "Confirmed", "Work location": "KKP", "Salary (INR)": 45000,
+             "PAN card number": "ABCDE1234F", "Date of birth": "04/03/1992"}
+        d.update(kw)
+        return d
+
+    def upload(self, data, confirm=True):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        self.client.force_login(self.hr)
+        url = reverse("employee_import")
+        resp = self.client.post(url, {"step": "check", "file": SimpleUploadedFile("e.xlsx", data)})
+        if confirm and resp.context and resp.context.get("plan") is not None and not resp.context["plan"].errors:
+            return self.client.post(url, {"step": "import", "token": resp.context["token"]})
+        return resp
+
+    def test_only_managers_can_import(self):
+        self.client.force_login(self.viewer)
+        self.assertEqual(self.client.get(reverse("employee_import")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("employee_import_template")).status_code, 403)
+        self.client.force_login(self.req)
+        self.assertEqual(self.client.get(reverse("employee_import")).status_code, 403)
+
+    def test_template_has_headings_and_lists(self):
+        import io
+        from openpyxl import load_workbook
+        self.client.force_login(self.hr)
+        wb = load_workbook(io.BytesIO(self.client.get(reverse("employee_import_template")).content))
+        self.assertEqual(wb.sheetnames, ["Employees", "Lists", "Read me"])
+        self.assertIn("Aadhaar number *", [c.value for c in wb["Employees"][1]])
+        lists = [c.value for c in wb["Lists"][1]]
+        self.assertIn("Department", lists)
+
+    def test_imports_new_employees_with_ids_by_location(self):
+        from .models import Employee
+        data = self.sheet(self.person(),
+                          self.person(**{"First name": "Meera", "Aadhaar number": "222233334444", "PAN card number": "",
+                                         "Work location": self.sec.code}))
+        resp = self.upload(data)
+        self.assertEqual(resp.context["done"]["new"], 2)
+        ids = sorted(Employee.objects.values_list("employee_id", flat=True))
+        self.assertEqual(ids, [f"{self.kkp.code}-E0001", f"{self.sec.code}-E0001"])
+        e = Employee.objects.get(first_name="Lakshmi")
+        self.assertEqual((e.aadhaar, e.salary, str(e.date_of_birth)), ("123456789012", "45000.00", "1992-03-04"))
+        self.assertEqual(e.department, self.dept)
+
+    def test_unknown_department_refuses_the_whole_file(self):
+        from .models import Employee
+        data = self.sheet(self.person(), self.person(**{"First name": "Bad", "Aadhaar number": "999988887777",
+                                                         "PAN card number": "", "Department": "Housekeeping"}))
+        resp = self.upload(data)
+        plan = resp.context["plan"]
+        self.assertEqual(len(plan.errors), 1)
+        self.assertIn("not on the list", plan.errors[0].errors[0])
+        self.assertEqual(plan.errors[0].number, 3)
+        self.assertFalse(Employee.objects.exists())
+
+    def test_same_aadhaar_updates_and_blank_cells_keep_values(self):
+        from .models import Employee
+        self.upload(self.sheet(self.person()))
+        e = Employee.objects.get()
+        resp = self.upload(self.sheet({"First name": "Lakshmi", "Last name": "Rao", "Aadhaar number": "123456789012",
+                                       "Mobile": "9876500000", "Salary (INR)": ""}))
+        self.assertEqual(resp.context["done"]["update"], 1)
+        e.refresh_from_db()
+        self.assertEqual(e.mobile, "9876500000")
+        self.assertEqual(e.salary, "45000.00")            # blank cell left the salary alone
+        self.assertEqual(Employee.objects.count(), 1)
+        self.assertEqual(e.employee_id, f"{self.kkp.code}-E0001")
+
+    def test_rows_that_change_nothing_are_counted_as_up_to_date(self):
+        self.upload(self.sheet(self.person()))
+        resp = self.upload(self.sheet(self.person()), confirm=False)
+        self.assertEqual(resp.context["plan"].same_count, 1)
+        self.assertTrue(resp.context["plan"].empty)
+
+    def test_duplicates_and_bad_numbers_in_the_file_are_refused(self):
+        from .models import Employee
+        data = self.sheet(self.person(), self.person(**{"First name": "Twin"}),
+                          self.person(**{"First name": "Short", "Aadhaar number": "12345", "PAN card number": ""}))
+        plan = self.upload(data).context["plan"]
+        self.assertEqual([r.number for r in plan.errors], [3, 4])
+        self.assertTrue(any("row 2" in e for e in plan.errors[0].errors))
+        self.assertFalse(Employee.objects.exists())
+
+    def test_missing_column_is_explained(self):
+        from . import employee_import as imp
+        resp = self.upload(self.sheet(headings=["First name", "Last name"]))
+        self.assertContains(self.client.get(reverse("employee_import")), "Import employees from Excel")
+        with self.assertRaises(imp.ImportFileError):
+            imp.read(self.sheet(headings=["First name", "Last name"]))
+
+    def test_import_is_logged_without_secret_values(self):
+        from .models import EmployeeLog
+        self.upload(self.sheet(self.person()))
+        text = " | ".join(EmployeeLog.objects.values_list("text", flat=True))
+        self.assertIn("Added by Excel import", text)
+        self.assertIn("Excel import: 1 added, 0 updated, 0 unchanged", text)
+        for secret in ("45000", "123456789012", "ABCDE1234F"):
+            self.assertNotIn(secret, text)
