@@ -140,6 +140,15 @@ class User(AbstractUser):
         max_length=10, blank=True, default="", choices=EMPLOYEE_ACCESS,
         help_text="Who may open Employee records. Administrators always have full access. "
                   "Management with access sees every detail but cannot edit.")
+    CONSUMPTION_PERMS = [
+        ("enter", "Daily entry: submit for their own centres and see those entries"),
+        ("reports", "Reports: every centre, with print"),
+        ("export", "Export reports to Excel"),
+        ("correct", "Correct entries: unlock, edit, delete and see the activity log"),
+    ]
+    consumption_access = models.CharField(
+        max_length=80, blank=True, default="",
+        help_text="Comma-separated permissions for Daily consumption. Administrators have all of them.")
     mobile = models.CharField(max_length=15, blank=True,
                               help_text="With country code, for SMS and WhatsApp alerts. Example: 919876543210")
     telegram_chat_id = models.CharField("Telegram chat ID", max_length=60, blank=True,
@@ -201,6 +210,19 @@ class User(AbstractUser):
     def employee_sees_all(self):
         """Salary, ID numbers, personal and family details, documents. Management with access sees them (read only)."""
         return bool(self.can_manage_employees or (self.role == self.MANAGEMENT and self.employee_access))
+
+    @property
+    def consumption_perms(self):
+        if self.is_admin:
+            return {k for k, _ in self.CONSUMPTION_PERMS}
+        return {x for x in self.consumption_access.split(",") if x in dict(self.CONSUMPTION_PERMS)}
+
+    def can_consumption(self, perm):
+        return perm in self.consumption_perms
+
+    @property
+    def has_consumption(self):
+        return bool(self.consumption_perms)
 
     @property
     def insurance_level(self):
@@ -1240,6 +1262,114 @@ class EmployeeLog(models.Model):
     actor = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     at = models.DateTimeField(default=timezone.now)
     text = models.CharField(max_length=500)
+
+    class Meta:
+        ordering = ["-at", "-pk"]
+
+
+
+# --------------------------------------------------------------------------
+# Daily consumption
+# --------------------------------------------------------------------------
+class ConsumptionModality(models.Model):
+    name = models.CharField(max_length=40, unique=True)
+    order = models.PositiveSmallIntegerField(default=0)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["order", "name"]
+
+    def __str__(self):
+        return self.name
+
+
+class ConsumptionSection(models.Model):
+    """One table on the daily form, for example Investigation or Films Usage."""
+    key = models.SlugField(max_length=30, unique=True)
+    title = models.CharField(max_length=60)
+    unit = models.CharField(max_length=10, blank=True, help_text="Shown after the numbers, for example ml or sheets.")
+    order = models.PositiveSmallIntegerField(default=0)
+    modalities = models.ManyToManyField(ConsumptionModality, blank=True, related_name="sections")
+
+    class Meta:
+        ordering = ["order", "pk"]
+
+    def __str__(self):
+        return self.title
+
+
+class ConsumptionRow(models.Model):
+    section = models.ForeignKey(ConsumptionSection, on_delete=models.CASCADE, related_name="rows")
+    name = models.CharField(max_length=80)
+    order = models.PositiveSmallIntegerField(default=0)
+    active = models.BooleanField(default=True)
+    counts = models.BooleanField(default=True, help_text="Included in the section total and the headline figure.")
+    part_of_total = models.BooleanField(
+        default=False, help_text="A part of the first counted row (for example Body cases of Total cases), "
+                                 "so it cannot be larger than that row.")
+
+    class Meta:
+        ordering = ["section__order", "order", "pk"]
+        constraints = [models.UniqueConstraint(fields=["section", "name"], name="uniq_consumption_row")]
+
+    def __str__(self):
+        return f"{self.section.title}: {self.name}"
+
+
+class ConsumptionCentre(models.Model):
+    """A centre that sends a daily entry, with the columns and rows its form shows."""
+    centre = models.OneToOneField(Centre, on_delete=models.PROTECT, related_name="consumption")
+    active = models.BooleanField(default=True)
+    modalities = models.ManyToManyField(ConsumptionModality, blank=True, related_name="+")
+    rows = models.ManyToManyField(ConsumptionRow, blank=True, related_name="+")
+
+    class Meta:
+        ordering = ["centre__name"]
+
+    def __str__(self):
+        return self.centre.name
+
+
+class ConsumptionEntry(models.Model):
+    LOCKED, UNLOCKED = "locked", "unlocked"
+    centre = models.ForeignKey(Centre, on_delete=models.PROTECT, related_name="consumption_entries")
+    date = models.DateField()
+    status = models.CharField(max_length=10, default=LOCKED)
+    submitted_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    submitted_at = models.DateTimeField(default=timezone.now)
+    updated_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-date", "centre__name"]
+        constraints = [models.UniqueConstraint(fields=["centre", "date"], name="one_consumption_entry_per_day")]
+        indexes = [models.Index(fields=["date"])]
+
+    @property
+    def locked(self):
+        return self.status == self.LOCKED
+
+    def __str__(self):
+        return f"{self.centre.name} {self.date}"
+
+
+class ConsumptionValue(models.Model):
+    entry = models.ForeignKey(ConsumptionEntry, on_delete=models.CASCADE, related_name="values")
+    row = models.ForeignKey(ConsumptionRow, on_delete=models.PROTECT, related_name="+")
+    modality = models.ForeignKey(ConsumptionModality, on_delete=models.PROTECT, related_name="+")
+    value = models.DecimalField(max_digits=12, decimal_places=2)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["entry", "row", "modality"], name="uniq_consumption_value")]
+
+
+class ConsumptionLog(models.Model):
+    entry = models.ForeignKey(ConsumptionEntry, null=True, blank=True, on_delete=models.SET_NULL, related_name="log")
+    label = models.CharField(max_length=250, blank=True)
+    actor = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    at = models.DateTimeField(default=timezone.now)
+    action = models.CharField(max_length=40)
+    text = models.CharField(max_length=500, blank=True)
 
     class Meta:
         ordering = ["-at", "-pk"]

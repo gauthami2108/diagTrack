@@ -3,6 +3,7 @@ Automated checks for the rules in the blueprint.
 Run with:  python manage.py test
 """
 from datetime import date, timedelta
+from decimal import Decimal
 from unittest import mock
 
 from django.conf import settings
@@ -12,6 +13,8 @@ from django.urls import reverse
 from django.utils import timezone
 
 from . import notify, services
+from .models import (ConsumptionCentre, ConsumptionEntry, ConsumptionLog, ConsumptionModality,
+                     ConsumptionValue)
 from .models import (Category, Centre, Department, Equipment, EscalationRule, Notification, OutboundMessage,
                      SiteSettings, SlaPolicy, Status, Ticket, User)
 
@@ -4800,3 +4803,232 @@ class EmployeeImportTests(Base):
         self.assertIn("Excel import: 1 added, 0 updated, 0 unchanged", text)
         for secret in ("45000", "123456789012", "ABCDE1234F"):
             self.assertNotIn(secret, text)
+
+
+class ConsumptionTests(Base):
+    """Daily consumption part 1: permissions, one locked entry a day, unlock and fix, totals, export."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from .models import ConsumptionRow
+        cls.gen = Centre.objects.get(name="KLE General Hospital")
+        cls.can = Centre.objects.get(name="KLE Cancer Hospital")
+        mk = lambda u, perms="", **kw: User.objects.create_user(
+            u, password="Demo@12345", role=User.REQUESTER, first_name=u.title(), consumption_access=perms, **kw)
+        cls.enter = mk("gen_user", "enter")
+        cls.enter.centres.set([cls.gen])
+        cls.rep = mk("rep_user", "reports")
+        cls.rep_x = mk("rep_export", "reports,export")
+        cls.fixer = mk("fixer", "enter,correct")
+        cls.plain = mk("plain_user")
+        cls.boss = User.objects.create_user("cons_admin", password="Demo@12345", role=User.ADMIN,
+                                            is_staff=True, is_superuser=True)
+        R = ConsumptionRow.objects
+        cls.total = R.get(name="Total Cases")
+        cls.body = R.get(section__key="investigation", name="Body Cases")
+        cls.mannitol = R.get(name="Mannitol")
+        cls.film = R.get(name='8X10"')
+        cls.xray = ConsumptionModality.objects.get(name="X-Ray")
+        cls.ct = ConsumptionModality.objects.get(name="CT Scan")
+
+    def cell(self, row, mod):
+        return f"v_{row.pk}_{mod.pk}"
+
+    def post_entry(self, user, centre=None, day=None, **cells):
+        self.client.force_login(user)
+        data = {"centre": (centre or self.gen).pk, "date": (day or timezone.localdate()).isoformat()}
+        data.update(cells)
+        return self.client.post(reverse("consumption_entry"), data)
+
+    def good(self, **kw):
+        d = {self.cell(self.total, self.xray): "10", self.cell(self.body, self.xray): "4",
+             self.cell(self.total, self.ct): "5", self.cell(self.mannitol, self.ct): "120.5",
+             self.cell(self.film, self.xray): "8"}
+        d.update(kw)
+        return d
+
+    # --- layout ---
+    def test_seeded_layout_matches_the_kle_app(self):
+        gen, can = ConsumptionCentre.objects.get(centre=self.gen), ConsumptionCentre.objects.get(centre=self.can)
+        self.assertIn("Barium Suspension", [r.name for r in gen.rows.all()])
+        self.assertNotIn("Barium Suspension", [r.name for r in can.rows.all()])
+        self.assertIn("Dexa", [m.name for m in gen.modalities.all()])
+        self.assertIn("Mammography", [m.name for m in can.modalities.all()])
+        self.assertTrue(Centre.objects.filter(name="KLE Hubbali Branch").exists())
+
+    # --- access ---
+    def test_people_without_permission_cannot_open_the_module(self):
+        self.client.force_login(self.plain)
+        for name in ("consumption_home", "consumption_entry", "consumption_list", "consumption_reports",
+                     "consumption_log", "consumption_setup"):
+            self.assertEqual(self.client.get(reverse(name)).status_code, 403, name)
+
+    def test_report_only_user_cannot_enter_or_export(self):
+        self.client.force_login(self.rep)
+        self.assertEqual(self.client.get(reverse("consumption_reports")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("consumption_entry")).status_code, 404)
+        self.assertEqual(self.client.get(reverse("consumption_export")).status_code, 403)
+
+    def test_only_administrators_open_setup(self):
+        self.client.force_login(self.fixer)
+        self.assertEqual(self.client.get(reverse("consumption_setup")).status_code, 403)
+        self.client.force_login(self.boss)
+        self.assertEqual(self.client.get(reverse("consumption_setup")).status_code, 200)
+
+    # --- entering ---
+    def test_submit_saves_a_locked_entry_with_only_the_figures_typed(self):
+        resp = self.post_entry(self.enter, **self.good())
+        e = ConsumptionEntry.objects.get()
+        self.assertRedirects(resp, reverse("consumption_detail", args=[e.pk]))
+        self.assertEqual((e.centre, e.status, e.submitted_by), (self.gen, "locked", self.enter))
+        self.assertEqual(e.values.count(), 5)
+        self.assertEqual(e.values.get(row=self.mannitol, modality=self.ct).value, Decimal("120.50"))
+
+    def test_second_submission_for_the_same_day_does_not_overwrite_a_locked_entry(self):
+        self.post_entry(self.enter, **self.good())
+        resp = self.post_entry(self.enter, **self.good(**{self.cell(self.total, self.xray): "99"}))
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(ConsumptionEntry.objects.count(), 1)
+        self.assertEqual(ConsumptionValue.objects.get(row=self.total, modality=self.xray).value, 10)
+
+    def test_centre_user_cannot_enter_for_another_centre(self):
+        resp = self.post_entry(self.enter, centre=self.can, **self.good())
+        self.assertEqual(resp.status_code, 403)
+        self.assertFalse(ConsumptionEntry.objects.exists())
+
+    def test_bad_figures_are_refused(self):
+        for bad in ({self.cell(self.body, self.xray): "11"},          # body cases more than total cases
+                    {self.cell(self.total, self.xray): "-1"},
+                    {self.cell(self.mannitol, self.ct): "999999"},
+                    {self.cell(self.total, self.xray): "abc"}):
+            resp = self.post_entry(self.enter, **self.good(**bad))
+            self.assertEqual(resp.status_code, 200, bad)
+            self.assertTrue(resp.context["problems"], bad)
+        self.assertFalse(ConsumptionEntry.objects.exists())
+
+    def test_future_date_is_refused(self):
+        self.post_entry(self.enter, day=timezone.localdate() + timedelta(days=1), **self.good())
+        self.assertEqual(ConsumptionEntry.objects.get().date, timezone.localdate())
+
+    # --- unlock, fix, lock again ---
+    def test_unlock_then_the_centre_fixes_it_and_it_locks_again(self):
+        self.post_entry(self.enter, **self.good())
+        e = ConsumptionEntry.objects.get()
+        self.client.force_login(self.enter)
+        self.assertEqual(self.client.post(reverse("consumption_lock", args=[e.pk])).status_code, 403)
+        self.client.force_login(self.fixer)
+        self.client.post(reverse("consumption_lock", args=[e.pk]))
+        e.refresh_from_db()
+        self.assertEqual(e.status, "unlocked")
+        self.post_entry(self.enter, **self.good(**{self.cell(self.total, self.xray): "12"}))
+        e.refresh_from_db()
+        self.assertEqual(e.status, "locked")
+        self.assertEqual(e.values.get(row=self.total, modality=self.xray).value, 12)
+        actions = list(ConsumptionLog.objects.filter(entry=e).values_list("action", flat=True))
+        self.assertEqual(sorted(actions), ["Saved after unlock", "Submitted", "Unlocked"])
+
+    def test_locked_entry_cannot_be_opened_for_editing_by_the_centre(self):
+        self.post_entry(self.enter, **self.good())
+        self.client.force_login(self.enter)
+        e = ConsumptionEntry.objects.get()
+        resp = self.client.get(reverse("consumption_entry") + f"?centre={self.gen.pk}&date={e.date}")
+        self.assertRedirects(resp, reverse("consumption_detail", args=[e.pk]))
+
+    def test_corrector_can_edit_a_locked_entry_and_it_stays_locked(self):
+        self.post_entry(self.enter, **self.good())
+        self.post_entry(self.fixer, **self.good(**{self.cell(self.total, self.xray): "20"}))
+        e = ConsumptionEntry.objects.get()
+        self.assertEqual((e.status, e.values.get(row=self.total, modality=self.xray).value), ("locked", 20))
+        self.assertTrue(ConsumptionLog.objects.filter(entry=e, action="Edited").exists())
+
+    def test_only_correctors_delete_and_it_is_logged(self):
+        self.post_entry(self.enter, **self.good())
+        e = ConsumptionEntry.objects.get()
+        self.client.force_login(self.enter)
+        self.assertEqual(self.client.post(reverse("consumption_delete", args=[e.pk])).status_code, 403)
+        self.client.force_login(self.fixer)
+        self.client.post(reverse("consumption_delete", args=[e.pk]))
+        self.assertFalse(ConsumptionEntry.objects.exists())
+        self.assertTrue(ConsumptionLog.objects.filter(action="Deleted").exists())
+
+    def test_centre_user_cannot_see_another_centres_entry(self):
+        self.post_entry(self.fixer, centre=self.can, **{self.cell(self.total, self.xray): "3"})
+        e = ConsumptionEntry.objects.get(centre=self.can)
+        self.client.force_login(self.enter)
+        self.assertEqual(self.client.get(reverse("consumption_detail", args=[e.pk])).status_code, 404)
+
+    # --- dashboard ---
+    def test_dashboard_counts_centres_still_to_submit(self):
+        self.client.force_login(self.fixer)
+        self.assertEqual(self.client.get(reverse("consumption_home")).context["n_pending"], 3)
+        self.post_entry(self.fixer, **self.good())
+        ctx = self.client.get(reverse("consumption_home")).context
+        self.assertEqual((ctx["n_done"], ctx["n_pending"]), (1, 2))
+
+    # --- reports ---
+    def test_report_totals_count_only_rows_that_count(self):
+        day = timezone.localdate()
+        self.post_entry(self.enter, **self.good())
+        self.client.force_login(self.rep)
+        resp = self.client.get(reverse("consumption_reports") + f"?centre={self.gen.pk}&period=daily&date={day}")
+        report = resp.context["report"]
+        inv = next(b for b in report["blocks"] if b["section"].key == "investigation")
+        self.assertEqual(inv["grand"], 15)           # 10 + 5 total cases; body cases (4) are part of them
+        kp = {k["title"]: k["value"] for k in report["kpis"]}
+        self.assertEqual(kp["Films Usage"], 8)
+        self.assertEqual(kp["Contrast Used"], Decimal("120.50"))
+
+    def test_weekly_period_runs_sunday_to_saturday(self):
+        from .views_consumption import _period
+        kind, start, end, _ = _period({"period": "weekly", "date": "2026-12-19"})   # a Saturday
+        self.assertEqual((start.isoformat(), end.isoformat()), ("2026-12-13", "2026-12-19"))
+        kind, start, end, _ = _period({"period": "monthly", "date": "2026-02-10"})
+        self.assertEqual((start.isoformat(), end.isoformat()), ("2026-02-01", "2026-02-28"))
+
+    def test_export_needs_the_export_permission_and_has_totals_and_detail(self):
+        import io
+        from openpyxl import load_workbook
+        self.post_entry(self.enter, **self.good())
+        self.client.force_login(self.rep_x)
+        resp = self.client.get(reverse("consumption_export") + f"?centre={self.gen.pk}&period=daily")
+        wb = load_workbook(io.BytesIO(resp.content))
+        self.assertEqual(wb.sheetnames, ["Totals", "Daily detail"])
+        self.assertEqual(wb["Daily detail"].max_row, 6)      # header + 5 figures
+        self.assertTrue(ConsumptionLog.objects.filter(action="Exported").exists())
+
+    # --- user form ---
+    def test_permissions_are_saved_from_the_user_form(self):
+        self.client.force_login(self.boss)
+        self.client.post(reverse("masters_action", args=["users"]), {
+            "do": "edit", "id": self.plain.pk, "first_name": "Plain", "role": User.REQUESTER, "active": "on",
+            "consumption_form": "1", "consumption_access": ["enter", "export", "nonsense"]})
+        self.plain.refresh_from_db()
+        self.assertEqual(self.plain.consumption_access, "enter,export")
+        self.client.post(reverse("masters_action", args=["users"]), {
+            "do": "edit", "id": self.plain.pk, "first_name": "Plain", "role": User.REQUESTER, "active": "on"})
+        self.plain.refresh_from_db()
+        self.assertEqual(self.plain.consumption_access, "enter,export")   # form without the group changes nothing
+
+    def test_every_page_renders(self):
+        self.post_entry(self.fixer, **self.good())
+        e = ConsumptionEntry.objects.get()
+        self.client.force_login(self.fixer)
+        pages = [reverse("consumption_home"), reverse("consumption_entry"),
+                 reverse("consumption_entry") + f"?centre={self.can.pk}",
+                 reverse("consumption_list"), reverse("consumption_detail", args=[e.pk]),
+                 reverse("consumption_log")]
+        for url in pages:
+            self.assertEqual(self.client.get(url).status_code, 200, url)
+        self.client.force_login(self.rep)
+        for url in (reverse("consumption_reports") + "?period=monthly",
+                    reverse("consumption_reports") + f"?period=custom&from=2026-01-01&to=2026-12-31&centre={self.gen.pk}"):
+            self.assertEqual(self.client.get(url).status_code, 200, url)
+        self.client.force_login(self.fixer)
+        page = self.client.get(reverse("consumption_entry") + f"?centre={self.gen.pk}")
+        self.assertContains(page, 'name="v_')
+        self.assertContains(page, "Barium Suspension")
+        self.assertNotContains(self.client.get(reverse("consumption_entry") + f"?centre={self.can.pk}"), "Barium Suspension")
+        self.client.force_login(self.boss)
+        self.assertEqual(self.client.get(reverse("consumption_setup")).status_code, 200)
+        self.assertContains(self.client.get(reverse("masters_hub") + "?tab=users"), "Daily consumption permissions")

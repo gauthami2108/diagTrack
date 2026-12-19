@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}Consumption report{% endblock %}
+{% block content %}
+<div class="page-head cons-noprint"><div><h1>Consumption report</h1><p class="sub">Totals by modality for each section.</p></div>
+  <div class="head-actions">{% if can_export %}<a class="btn" href="{% url 'consumption_export' %}?{{ query }}">{% icon 'download' %}Excel</a>{% endif %}
+    <button class="btn" type="button" onclick="window.print()">{% icon 'printer' %}Print</button></div></div>
+<form class="filters cons-noprint" method="get" data-autosubmit>
+  <select name="centre" aria-label="Centre"><option value="all">All centres</option>{% for c in ccs %}<option value="{{ c.centre_id }}" {% if chosen == c.centre_id|stringformat:"s" %}selected{% endif %}>{{ c.centre.name }}</option>{% endfor %}</select>
+  <div class="seg" role="group" aria-label="Period">
+    <label><input type="radio" name="period" value="daily" {% if kind == "daily" %}checked{% endif %}><span>Daily</span></label>
+    <label><input type="radio" name="period" value="weekly" {% if kind == "weekly" %}checked{% endif %}><span>Weekly</span></label>
+    <label><input type="radio" name="period" value="monthly" {% if kind == "monthly" %}checked{% endif %}><span>Monthly</span></label>
+    <label><input type="radio" name="period" value="custom" {% if kind == "custom" %}checked{% endif %}><span>Custom</span></label></div>
+  {% if kind == "custom" %}<input type="date" name="from" value="{{ start|date:'Y-m-d' }}" aria-label="From"><input type="date" name="to" value="{{ end|date:'Y-m-d' }}" aria-label="To">
+  {% else %}<input type="date" name="date" value="{{ day|date:'Y-m-d' }}" aria-label="Any day in the period">{% endif %}
+</form>
+{% if report %}
+<section class="panel" style="margin-bottom:16px"><b>{{ title }}</b> <span class="muted">· {{ label }} · {{ report.n_entries }} entr{{ report.n_entries|pluralize:"y,ies" }} in range</span></section>
+<div class="cons-cards">{% for k in report.kpis %}<div class="cons-card"><small>{{ k.title }}</small><b>{{ k.value|floatformat:"-2" }}{% if k.unit %} <small style="display:inline">{{ k.unit }}</small>{% endif %}</b></div>{% endfor %}</div>
+{% for b in report.blocks %}
+<section class="panel cons-sec"><h3>{{ b.section.title }}{% if b.section.unit %} <small class="muted">({{ b.section.unit }})</small>{% endif %}</h3>
+  <div class="cons-scroll"><table class="cons-table"><thead><tr><th>Item</th>{% for m in b.cols %}<th>{{ m.name }}</th>{% endfor %}<th>Total</th></tr></thead><tbody>
+    {% for r in b.rows %}<tr><td>{{ r.row.name }}{% if not r.row.counts %} <small class="muted">(not in total)</small>{% endif %}</td>{% for v in r.cells %}<td>{{ v|floatformat:"-2" }}</td>{% endfor %}<td class="total">{{ r.total|floatformat:"-2" }}</td></tr>{% endfor %}
+  </tbody><tfoot><tr><td>TOTAL</td>{% for v in b.totals %}<td>{{ v|floatformat:"-2" }}</td>{% endfor %}<td>{{ b.grand|floatformat:"-2" }}</td></tr></tfoot></table></div></section>
+{% endfor %}
+{% else %}<div class="empty-big">{% icon 'chart-column' %}<h2>No centres set up yet</h2><p>An administrator adds centres under Daily consumption setup.</p></div>{% endif %}
+{% endblock %}

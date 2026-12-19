@@ -5,8 +5,8 @@
   <div><h1>{{ e.full_name }}</h1><p class="sub">{{ e.employee_id }} · {{ e.position.name }}, {{ e.department.name }} · {{ e.work_location.name }}{% if not e.active %} · <b class="warn-text">Inactive since {{ e.inactive_on|date:"d M Y" }}</b>{% endif %}</p></div>
   <div class="head-actions">
     <a class="btn" href="{% url 'employee_list' %}">All employees</a>
-    {% if full and not reveal %}<a class="btn" href="?reveal=1" title="Show the salary and ID numbers. This is recorded.">{% icon 'eye' %}Show salary and ID numbers</a>{% endif %}
-    {% if can_manage %}<a class="btn btn-primary" href="{% url 'employee_edit' e.pk %}">{% icon 'pencil' %}Edit</a>{% endif %}
+    {% if full and not reveal %}<a class="btn" href="?reveal=1" title="Show the salary and ID numbers. This is recorded.">Show salary and ID numbers</a>{% endif %}
+    {% if can_manage %}<a class="btn btn-primary" href="{% url 'employee_edit' e.pk %}">Edit</a>{% endif %}
   </div>
 </div>
 

@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}Activity log{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Activity log</h1><p class="sub">Entries created, edited, unlocked, deleted and exported, and setup changes.</p></div><div class="head-actions"><a class="btn" href="{% url 'consumption_home' %}">Daily consumption</a></div></div>
+<div class="table-wrap"><table class="table"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Entry</th><th>Detail</th></tr></thead><tbody>
+{% for l in page.object_list %}<tr><td>{{ l.at|date:"d M Y, H:i" }}</td><td>{{ l.actor.display_name|default:"-" }}</td><td>{{ l.action }}</td><td>{{ l.label }}</td><td>{{ l.text }}</td></tr>{% empty %}<tr><td colspan="5" class="muted">Nothing yet.</td></tr>{% endfor %}
+</tbody></table></div>
+<div class="pagination" style="display:flex; justify-content:center; gap:.5rem; margin-top:1rem">
+  {% if page.has_previous %}<a class="btn btn-s" href="?page={{ page.previous_page_number }}">Previous</a>{% endif %}<span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>{% if page.has_next %}<a class="btn btn-s" href="?page={{ page.next_page_number }}">Next</a>{% endif %}</div>
+{% endblock %}

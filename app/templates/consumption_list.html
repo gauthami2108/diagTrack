@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}Entries{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Entries</h1><p class="sub">{{ page.paginator.count }} entr{{ page.paginator.count|pluralize:"y,ies" }}</p></div>
+  <div class="head-actions"><a class="btn" href="{% url 'consumption_home' %}">Daily consumption</a>{% if request.user.consumption_perms %}<a class="btn btn-primary" href="{% url 'consumption_entry' %}">{% icon 'circle-plus' %}Daily entry</a>{% endif %}</div></div>
+<form class="filters" method="get" data-autosubmit>
+  <select name="centre" aria-label="Centre"><option value="">All centres</option>{% for c in centres %}<option value="{{ c.centre_id }}" {% if f.centre == c.centre_id|stringformat:"s" %}selected{% endif %}>{{ c.centre.name }}</option>{% endfor %}</select>
+  <input type="date" name="from" value="{{ f.from }}" aria-label="From"><input type="date" name="to" value="{{ f.to }}" aria-label="To">
+  <select name="status" aria-label="Status"><option value="">All status</option><option value="locked" {% if f.status == "locked" %}selected{% endif %}>Locked</option><option value="unlocked" {% if f.status == "unlocked" %}selected{% endif %}>Unlocked</option></select>
+  <a class="link-quiet" href="{% url 'consumption_list' %}">Clear</a>
+</form>
+{% if page.object_list %}
+<div class="table-wrap"><table class="table"><thead><tr><th>Date</th><th>Centre</th><th>Submitted by</th><th>Submitted</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+{% for e in page.object_list %}<tr>
+  <td><a href="{% url 'consumption_detail' e.pk %}">{{ e.date|date:"d M Y" }}</a></td><td>{{ e.centre.name }}</td><td>{{ e.submitted_by.display_name|default:"-" }}</td>
+  <td>{{ e.submitted_at|date:"d M Y, H:i" }}</td><td>{% if e.locked %}Locked{% else %}<b class="warn-text">Unlocked</b>{% endif %}</td>
+  <td><a class="btn btn-s" href="{% url 'consumption_detail' e.pk %}">View</a>
+    {% if can_correct %}<form method="post" action="{% url 'consumption_lock' e.pk %}" style="display:inline">{% csrf_token %}<input type="hidden" name="next" value="list"><button class="btn btn-s" type="submit">{% if e.locked %}Unlock{% else %}Lock{% endif %}</button></form>
+    <a class="btn btn-s" href="{% url 'consumption_entry' %}?centre={{ e.centre_id }}&date={{ e.date|date:'Y-m-d' }}">Edit</a>
+    <form method="post" action="{% url 'consumption_delete' e.pk %}" style="display:inline">{% csrf_token %}<button class="btn btn-s btn-ghost" type="submit" data-confirm="Delete the entry for {{ e.centre.name }}, {{ e.date|date:'d M Y' }}? This cannot be undone.">Delete</button></form>
+    {% elif not e.locked %}<a class="btn btn-s btn-primary" href="{% url 'consumption_entry' %}?centre={{ e.centre_id }}&date={{ e.date|date:'Y-m-d' }}">Fix and save</a>{% endif %}</td>
+</tr>{% endfor %}</tbody></table></div>
+<div class="pagination" style="display:flex; justify-content:center; gap:.5rem; margin-top:1rem">
+  {% if page.has_previous %}<a class="btn btn-s" href="?{{ query }}&page={{ page.previous_page_number }}">Previous</a>{% endif %}
+  <span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a class="btn btn-s" href="?{{ query }}&page={{ page.next_page_number }}">Next</a>{% endif %}</div>
+{% else %}<div class="empty-big">{% icon 'list' %}<h2>No entries</h2><p>Nothing matches these filters.</p></div>{% endif %}
+{% endblock %}

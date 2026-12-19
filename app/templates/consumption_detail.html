@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}{{ e.centre.name }} {{ e.date|date:"d M Y" }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>{{ e.centre.name }}, {{ e.date|date:"d M Y" }}</h1>
+  <p class="sub">Submitted by {{ e.submitted_by.display_name|default:"-" }} on {{ e.submitted_at|date:"d M Y, H:i" }} · {% if e.locked %}{% icon 'lock' %} Locked{% else %}<b class="warn-text">Unlocked: waiting for a fix</b>{% endif %}</p></div>
+  <div class="head-actions"><a class="btn" href="{% url 'consumption_list' %}">All entries</a>
+    {% if can_fix %}<a class="btn btn-primary" href="{% url 'consumption_entry' %}?centre={{ e.centre_id }}&date={{ e.date|date:'Y-m-d' }}">{% if e.locked %}Edit{% else %}Fix and save{% endif %}</a>{% endif %}
+    {% if can_correct %}<form method="post" action="{% url 'consumption_lock' e.pk %}" style="display:inline">{% csrf_token %}<button class="btn" type="submit">{% if e.locked %}Unlock{% else %}Lock{% endif %}</button></form>
+    <form method="post" action="{% url 'consumption_delete' e.pk %}" style="display:inline">{% csrf_token %}<button class="btn btn-ghost" type="submit" data-confirm="Delete this entry? This cannot be undone.">Delete</button></form>{% endif %}</div></div>
+{% for b in blocks %}
+<section class="panel cons-sec"><h3>{{ b.section.title }}{% if b.section.unit %} <small class="muted">({{ b.section.unit }})</small>{% endif %}</h3>
+  <div class="cons-scroll"><table class="cons-table"><thead><tr><th>Item</th>{% for m in b.cols %}<th>{{ m.name }}</th>{% endfor %}</tr></thead><tbody>
+    {% for r in b.rows %}<tr><td>{{ r.row.name }}</td>{% for v in r.cells %}<td>{% if v is None %}0{% else %}{{ v|floatformat:"-2" }}{% endif %}</td>{% endfor %}</tr>{% endfor %}
+  </tbody></table></div></section>
+{% endfor %}
+{% if log %}<section class="panel"><header><h2>History</h2></header><ul class="file-list">{% for l in log %}<li><small class="muted">{{ l.at|date:"d M Y H:i" }}</small> {{ l.actor.display_name|default:"Someone" }}: {{ l.action }}{% if l.text %} ({{ l.text }}){% endif %}</li>{% endfor %}</ul></section>{% endif %}
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}Daily entry{% endblock %}
+{% block content %}
+{% if none %}
+<div class="empty-big">{% icon 'activity' %}<h2>No centre is set up for you</h2><p>Ask an administrator to assign your centre and enable it under Daily consumption setup.</p></div>
+{% else %}
+<div class="page-head"><div><h1>Daily entry</h1>
+  <p class="sub">One entry per centre per date. It locks when you save.{% if existing and not existing.locked %} This entry was unlocked for you to fix; saving locks it again.{% elif existing %} You can correct this locked entry because you have permission.{% endif %}</p></div></div>
+<form class="filters" method="get" id="pick">
+  <select name="centre" aria-label="Centre" onchange="this.form.submit()">{% for c in centres %}<option value="{{ c.centre_id }}" {% if c.pk == cc.pk %}selected{% endif %}>{{ c.centre.name }}</option>{% endfor %}</select>
+  <input type="date" name="date" value="{{ day|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" aria-label="Date" onchange="this.form.submit()">
+  <noscript><button class="btn" type="submit">Open</button></noscript>
+</form>
+{% if problems %}<div class="callout callout-bad" role="alert">{% icon 'circle-alert' %}<div><strong>Not saved.</strong><ul>{% for x in problems %}<li>{{ x }}</li>{% endfor %}</ul></div></div>{% endif %}
+{% if existing and existing.locked %}<div class="callout">{% icon 'lock' %}<div>An entry for this date is already saved and locked. The figures below are the saved ones.</div></div>{% endif %}
+<form method="post">{% csrf_token %}
+  <input type="hidden" name="centre" value="{{ cc.centre_id }}"><input type="hidden" name="date" value="{{ day|date:'Y-m-d' }}">
+  {% for b in grid %}
+  <section class="panel cons-sec"><h3>{{ b.section.title }}{% if b.section.unit %} <small class="muted">({{ b.section.unit }})</small>{% endif %}</h3>
+    <div class="cons-scroll"><table class="cons-table"><thead><tr><th>Item</th>{% for m in b.cols %}<th>{{ m.name }}</th>{% endfor %}</tr></thead><tbody>
+      {% for r in b.rows %}<tr><td>{{ r.row.name }}</td>{% for c in r.cells %}<td><input type="number" inputmode="decimal" min="0" max="100000" step="any" name="{{ c.name }}" value="{{ c.value }}" placeholder="0" aria-label="{{ r.row.name }}, {{ c.modality.name }}"></td>{% endfor %}</tr>{% endfor %}
+    </tbody></table></div></section>
+  {% endfor %}
+  <div class="form-foot"><a class="btn" href="{% url 'consumption_home' %}">Cancel</a><button class="btn btn-primary" type="submit" data-confirm="Save and lock this entry for {{ cc.centre.name }}, {{ day|date:'d M Y' }}?">Save and lock</button></div>
+</form>
+{% endif %}
+{% endblock %}

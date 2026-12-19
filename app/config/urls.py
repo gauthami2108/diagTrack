@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.contrib.auth import views as auth
 from django.urls import path
 
-from tickets import views, views_backup, views_employees, views_import, views_insurance, views_licence
+from tickets import views, views_backup, views_consumption, views_employees, views_import, views_insurance, views_licence
 from tickets.signin import SignInForm
 
 handler403 = "tickets.views.error_403"
@@ -23,6 +23,16 @@ urlpatterns = [
     path("equipment/<int:pk>/", views.equipment_detail, name="equipment_detail"),
     path("equipment/<int:pk>/pm/new/", views.equipment_pm_create, name="equipment_pm_create"),
     path("equipment/pm/<int:pk>/ticket/", views.pm_trigger_ticket, name="pm_trigger_ticket"),
+    path("consumption/", views_consumption.consumption_home, name="consumption_home"),
+    path("consumption/entry/", views_consumption.consumption_entry, name="consumption_entry"),
+    path("consumption/entries/", views_consumption.consumption_list, name="consumption_list"),
+    path("consumption/entries/<int:pk>/", views_consumption.consumption_detail, name="consumption_detail"),
+    path("consumption/entries/<int:pk>/lock/", views_consumption.consumption_lock, name="consumption_lock"),
+    path("consumption/entries/<int:pk>/delete/", views_consumption.consumption_delete, name="consumption_delete"),
+    path("consumption/reports/", views_consumption.consumption_reports, name="consumption_reports"),
+    path("consumption/reports/export.xlsx", views_consumption.consumption_export, name="consumption_export"),
+    path("consumption/log/", views_consumption.consumption_log, name="consumption_log"),
+    path("consumption/setup/", views_consumption.consumption_setup, name="consumption_setup"),
     path("employees/", views_employees.employee_list, name="employee_list"),
     path("employees/new/", views_employees.employee_new, name="employee_new"),
     path("employees/export.xlsx", views_employees.employee_export, name="employee_export"),

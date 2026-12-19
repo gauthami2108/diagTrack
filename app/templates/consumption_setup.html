@@ -1,0 +1,46 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}Daily consumption setup{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Daily consumption setup</h1><p class="sub">What each centre's daily form asks for. Existing entries keep their figures when you change this.</p></div>
+  <div class="head-actions"><a class="btn" href="{% url 'consumption_home' %}">Daily consumption</a></div></div>
+<div class="cons-setup">
+
+<h2>Centres</h2>
+{% for cc in ccs %}
+<details><summary>{{ cc.centre.name }}{% if not cc.active %} <span class="muted">(off)</span>{% endif %}</summary>
+  <form method="post">{% csrf_token %}<input type="hidden" name="do" value="centre"><input type="hidden" name="id" value="{{ cc.pk }}">
+    <label class="check-pill"><input type="checkbox" name="active" {% if cc.active %}checked{% endif %}><span>Sends daily entries</span></label>
+    <p class="sub">Columns this centre uses</p>
+    <div class="check-grid">{% for m in mods %}<label class="check-pill"><input type="checkbox" name="modalities" value="{{ m.pk }}" {% if m.pk in cc.mod_ids %}checked{% endif %}><span>{{ m.name }}</span></label>{% endfor %}</div>
+    {% for sec in sections %}<p class="sub">{{ sec.title }}: rows this centre uses</p>
+    <div class="check-grid">{% for r in sec.rows.all %}<label class="check-pill"><input type="checkbox" name="rows" value="{{ r.pk }}" {% if r.pk in cc.row_ids %}checked{% endif %}><span>{{ r.name }}</span></label>{% endfor %}</div>{% endfor %}
+    <p><button class="btn btn-primary" type="submit">Save {{ cc.centre.name }}</button></p>
+  </form></details>
+{% empty %}<p class="muted">No centre is set up yet.</p>{% endfor %}
+{% if free_centres %}<form method="post" class="field-with-btn">{% csrf_token %}<input type="hidden" name="do" value="add_centre">
+  <select name="centre" aria-label="Centre to add">{% for c in free_centres %}<option value="{{ c.pk }}">{{ c.name }}</option>{% endfor %}</select><button class="btn btn-s" type="submit">Add centre</button></form>{% endif %}
+
+<h2>Columns (modalities)</h2>
+<ul class="file-list">{% for m in mods %}<li>{% if m.active %}{{ m.name }}{% else %}<s class="muted">{{ m.name }}</s>{% endif %}
+  <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="do" value="toggle_modality"><input type="hidden" name="id" value="{{ m.pk }}"><button class="btn btn-s btn-ghost" type="submit">{% if m.active %}Hide{% else %}Show again{% endif %}</button></form></li>{% endfor %}</ul>
+<form method="post" class="field-with-btn">{% csrf_token %}<input type="hidden" name="do" value="add_modality"><input name="name" maxlength="40" placeholder="New modality" aria-label="New modality"><button class="btn btn-s" type="submit">Add</button></form>
+
+<h2>Sections and rows</h2>
+{% for sec in sections %}
+<details><summary>{{ sec.title }}</summary>
+  <form method="post">{% csrf_token %}<input type="hidden" name="do" value="section"><input type="hidden" name="id" value="{{ sec.pk }}">
+    <label class="field"><span>Unit shown after the numbers (for example ml or sheets)</span><input name="unit" maxlength="10" value="{{ sec.unit }}"></label>
+    <p class="sub">Columns offered in this section</p>
+    <div class="check-grid">{% for m in mods %}<label class="check-pill"><input type="checkbox" name="modalities" value="{{ m.pk }}" {% if m.pk in sec.mod_ids %}checked{% endif %}><span>{{ m.name }}</span></label>{% endfor %}</div>
+    <div class="table-wrap"><table class="table"><thead><tr><th>Row</th><th>Shown</th><th>In the total</th><th>Part of the first total row</th></tr></thead><tbody>
+      {% for r in sec.rows.all %}<tr><td>{{ r.name }}</td><td><input type="checkbox" name="active_{{ r.pk }}" {% if r.active %}checked{% endif %}></td><td><input type="checkbox" name="counts_{{ r.pk }}" {% if r.counts %}checked{% endif %}></td><td><input type="checkbox" name="part_{{ r.pk }}" {% if r.part_of_total %}checked{% endif %}></td></tr>{% endfor %}
+    </tbody></table></div>
+    <p class="sub">"Part of the first total row" stops, for example, Body cases from being larger than Total cases.</p>
+    <p><button class="btn btn-primary" type="submit">Save {{ sec.title }}</button></p>
+  </form>
+  <form method="post" class="field-with-btn">{% csrf_token %}<input type="hidden" name="do" value="add_row"><input type="hidden" name="id" value="{{ sec.pk }}">
+    <input name="name" maxlength="80" placeholder="New row in {{ sec.title }}" aria-label="New row"><label class="check-pill"><input type="checkbox" name="counts" checked><span>In the total</span></label><label class="check-pill"><input type="checkbox" name="part"><span>Part of total</span></label><button class="btn btn-s" type="submit">Add row</button></form>
+</details>
+{% endfor %}
+</div>
+{% endblock %}
