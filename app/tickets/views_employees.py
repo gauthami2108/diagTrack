@@ -293,9 +293,12 @@ def employee_edit(request, pk):
 def employee_active(request, pk):
     emp = _get(pk)
     if emp.active:
-        emp.active, emp.inactive_on = False, date.today()
-        emp.inactive_reason = request.POST.get("reason", "").strip()[:250]
-        _log(emp, request.user, "Marked inactive" + (f": {emp.inactive_reason}" if emp.inactive_reason else ""))
+        reason = " ".join(request.POST.get("reason", "").split())[:250]
+        if not reason:
+            messages.error(request, "Give a reason before marking an employee inactive.")
+            return redirect("employee_detail", emp.pk)
+        emp.active, emp.inactive_on, emp.inactive_reason = False, date.today(), reason
+        _log(emp, request.user, f"Marked inactive: {reason}")
     else:
         emp.active, emp.inactive_on, emp.inactive_reason = True, None, ""
         _log(emp, request.user, "Marked active again")

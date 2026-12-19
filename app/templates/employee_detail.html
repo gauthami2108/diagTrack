@@ -56,7 +56,7 @@
     {% if can_manage %}<section class="panel"><header><h2>{% if e.active %}Mark inactive{% else %}Inactive{% endif %}</h2></header>
       <form method="post" action="{% url 'employee_active' e.pk %}">{% csrf_token %}
         {% if e.active %}<p class="sub">Records are never deleted. An inactive employee stays on file and can be made active again.</p>
-        <label class="field"><span>Reason (optional)</span><input name="reason" maxlength="250" placeholder="For example: resigned"></label>
+        <label class="field"><span>Reason <span class="bad-text" aria-hidden="true">*</span></span><input name="reason" maxlength="250" required placeholder="For example: resigned"></label>
         <button class="btn" type="submit" data-confirm="Mark {{ e.full_name }} inactive?">Mark inactive</button>
         {% else %}<button class="btn" type="submit">Make active again</button>{% endif %}
       </form>

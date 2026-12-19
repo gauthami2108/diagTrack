@@ -4663,3 +4663,9 @@ class EmployeeRecordsTests(Base):
             self.assertIn(f"<span>{label} {star}</span>", html, label)
         self.assertNotIn(f"<span>PAN card number {star}</span>", html)
         self.assertNotIn(f"<span>Salary (INR) {star}</span>", html)
+
+    def test_inactive_needs_a_reason(self):
+        _, e = self.add()
+        self.client.post(reverse("employee_active", args=[e.pk]), {"reason": "   "})
+        e.refresh_from_db()
+        self.assertTrue(e.active)
