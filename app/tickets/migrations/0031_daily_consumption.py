@@ -23,19 +23,12 @@ SECTIONS = [
       ("Vividex 320mg", True, False), ("Gastro Oral", True, False), ("Mannitol", True, False),
       ("Barium Suspension", True, False)]),
 ]
-CENTRES = [
-    ("KLE General Hospital", "KGH", ["X-Ray", "CT Scan", "MRI", "USG", "Dexa", "Fluoroscopy"], True),
-    ("KLE Cancer Hospital", "KCH", ["X-Ray", "CT Scan", "MRI", "USG", "Mammography"], False),
-    ("KLE Hubbali Branch", "KHB", ["X-Ray", "CT Scan", "MRI", "USG", "Dexa", "Fluoroscopy"], True),
-]
 
 
 def seed_consumption(apps, schema_editor):
-    Centre = apps.get_model("tickets", "Centre")
     Modality = apps.get_model("tickets", "ConsumptionModality")
     Section = apps.get_model("tickets", "ConsumptionSection")
     Row = apps.get_model("tickets", "ConsumptionRow")
-    CC = apps.get_model("tickets", "ConsumptionCentre")
     mods = {n: Modality.objects.get_or_create(name=n, defaults={"order": i})[0] for i, n in enumerate(MODALITIES, 1)}
     rows = {}
     for i, (key, title, unit, cols, items) in enumerate(SECTIONS, 1):
@@ -44,19 +37,6 @@ def seed_consumption(apps, schema_editor):
         for j, (name, counts, part) in enumerate(items, 1):
             rows[(name, key)] = Row.objects.get_or_create(
                 section=sec, name=name, defaults={"order": j, "counts": counts, "part_of_total": part})[0]
-    for name, code, cols, barium in CENTRES:
-        centre = Centre.objects.filter(name=name).first()
-        if not centre:
-            use = code
-            n = 1
-            while Centre.objects.filter(code=use).exists():
-                n += 1
-                use = f"{code[:4]}{n}"
-            centre = Centre.objects.create(name=name, code=use, active=True)
-        cc, _ = CC.objects.get_or_create(centre=centre)
-        cc.modalities.set([mods[c] for c in cols])
-        chosen = [r for (_, _), r in rows.items() if barium or r.name != "Barium Suspension"]
-        cc.rows.set(chosen)
 
 
 class Migration(migrations.Migration):

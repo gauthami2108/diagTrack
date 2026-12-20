@@ -15,7 +15,10 @@
     {% for sec in sections %}<p class="sub">{{ sec.title }}: rows this centre uses</p>
     <div class="check-grid">{% for r in sec.rows.all %}<label class="check-pill"><input type="checkbox" name="rows" value="{{ r.pk }}" {% if r.pk in cc.row_ids %}checked{% endif %}><span>{{ r.name }}</span></label>{% endfor %}</div>{% endfor %}
     <p><button class="btn btn-primary" type="submit">Save {{ cc.centre.name }}</button></p>
-  </form></details>
+  </form>
+  <form method="post">{% csrf_token %}<input type="hidden" name="do" value="remove_centre"><input type="hidden" name="id" value="{{ cc.pk }}">
+    <button class="btn btn-ghost" type="submit" data-confirm="Remove {{ cc.centre.name }} from Daily consumption? This works only when it has no entries or stock yet.">Remove from Daily consumption</button>
+    <small class="muted">Only possible while it has no entries or stock. Otherwise untick "Sends daily entries".</small></form></details>
 {% empty %}<p class="muted">No centre is set up yet.</p>{% endfor %}
 {% if free_centres %}<form method="post" class="field-with-btn">{% csrf_token %}<input type="hidden" name="do" value="add_centre">
   <select name="centre" aria-label="Centre to add">{% for c in free_centres %}<option value="{{ c.pk }}">{{ c.name }}</option>{% endfor %}</select><button class="btn btn-s" type="submit">Add centre</button></form>{% endif %}

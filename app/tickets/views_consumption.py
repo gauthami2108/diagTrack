@@ -495,6 +495,19 @@ def consumption_setup(request):
             _log(request.user, "Setup", text=f"Layout saved for {cc.centre.name}", label="Setup")
             messages.success(request, f"{cc.centre.name} saved.")
             return redirect("consumption_setup")
+        if do == "remove_centre":
+            cc = get_object_or_404(ConsumptionCentre, pk=p.get("id") or 0)
+            from .models import StockMove
+            if (ConsumptionEntry.objects.filter(centre=cc.centre).exists()
+                    or StockMove.objects.filter(centre=cc.centre).exists()):
+                messages.error(request, f"{cc.centre.name} already has daily entries or stock, so it cannot be removed. "
+                                        "Untick 'Sends daily entries' to switch it off instead.")
+            else:
+                name = cc.centre.name
+                cc.delete()
+                _log(request.user, "Setup", text=f"Centre removed: {name}", label="Setup")
+                messages.success(request, f"{name} removed from Daily consumption. It is still a centre in DiagTrack.")
+            return redirect("consumption_setup")
         if do == "add_modality":
             name = " ".join(p.get("name", "").split())[:40]
             if name:

@@ -596,8 +596,9 @@ to the centres, and every daily entry uses stock up automatically.
 
 **Getting started (once).**
 
-1. The centres KLE General Hospital, KLE Cancer Hospital and KLE Hubbali Branch are added for you. Check their short codes
-   under **Masters and rules, Centres**.
+1. Choose the centres that send daily entries. Open **Daily consumption, Setup**, pick a centre from the list next to
+   **Add centre** and press it. The list holds your centres from **Masters and rules, Centres**, so add a centre there
+   first if it is missing. A newly added centre starts with every column and row ticked: untick what it does not use.
 2. Under **Masters and rules, Users**, tick **Daily consumption permissions** for each person (below). For centre staff,
    also tick their centre, so their Daily entry goes to their own centre.
 3. Open **Daily consumption, Stock** and enter an **Opening balance** for every item at Head Office and at each centre.
@@ -653,7 +654,10 @@ stock.
 **Setup (administrators).** *Daily consumption, Setup.*
 
 - **Centres**: which centres send entries, and for each one which columns (modalities) and rows its form shows, for
-  example Dexa and Fluoroscopy for General and Mammography for Cancer, or no Barium Suspension at Cancer.
+  example Dexa and Fluoroscopy for one centre and Mammography for another, or no Barium Suspension at a centre. Centres
+  are added from the list next to **Add centre**. **Remove from Daily consumption** takes a centre off the list again, but
+  only while it has no entries or stock; after that, untick **Sends daily entries** to switch it off. Removing a centre
+  here does not delete it from DiagTrack.
 - **Columns**: add a modality, or hide one.
 - **Sections and rows**: for each section, its unit (ml, sheets), the columns it offers and its rows. Per row choose
   **Shown**, **In the total**, **Part of the first total row** and the **Stock item used up**. Add a new row at the bottom.

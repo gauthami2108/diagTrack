@@ -4805,6 +4805,16 @@ class EmployeeImportTests(Base):
             self.assertNotIn(secret, text)
 
 
+def consumption_centre(name, code, drop_modalities=(), drop_rows=()):
+    """A centre that sends daily entries, with every column and row except the ones named."""
+    from .models import ConsumptionCentre, ConsumptionModality, ConsumptionRow
+    centre = Centre.objects.create(name=name, code=code, active=True)
+    cc = ConsumptionCentre.objects.create(centre=centre)
+    cc.modalities.set(ConsumptionModality.objects.exclude(name__in=drop_modalities))
+    cc.rows.set(ConsumptionRow.objects.exclude(name__in=drop_rows))
+    return centre
+
+
 class ConsumptionTests(Base):
     """Daily consumption part 1: permissions, one locked entry a day, unlock and fix, totals, export."""
 
@@ -4812,8 +4822,10 @@ class ConsumptionTests(Base):
     def setUpTestData(cls):
         super().setUpTestData()
         from .models import ConsumptionRow
-        cls.gen = Centre.objects.get(name="KLE General Hospital")
-        cls.can = Centre.objects.get(name="KLE Cancer Hospital")
+        cls.gen = consumption_centre("KLE General Hospital", "KGH", drop_modalities=("Mammography",))
+        cls.can = consumption_centre("KLE Cancer Hospital", "KCH", drop_modalities=("Dexa", "Fluoroscopy"),
+                                     drop_rows=("Barium Suspension",))
+        cls.hub = consumption_centre("KLE Hubbali Branch", "KHB", drop_modalities=("Mammography",))
         mk = lambda u, perms="", **kw: User.objects.create_user(
             u, password="Demo@12345", role=User.REQUESTER, first_name=u.title(), consumption_access=perms, **kw)
         cls.enter = mk("gen_user", "enter")
@@ -4849,13 +4861,39 @@ class ConsumptionTests(Base):
         return d
 
     # --- layout ---
-    def test_seeded_layout_matches_the_kle_app(self):
+    def test_no_centre_comes_ready_made(self):
+        self.assertEqual(set(ConsumptionCentre.objects.values_list("centre__code", flat=True)), {"KGH", "KCH", "KHB"})
+        self.assertEqual(Centre.objects.filter(name__startswith="KLE").count(), 3)    # only the three made above
+
+    def test_centre_layouts_differ(self):
         gen, can = ConsumptionCentre.objects.get(centre=self.gen), ConsumptionCentre.objects.get(centre=self.can)
         self.assertIn("Barium Suspension", [r.name for r in gen.rows.all()])
         self.assertNotIn("Barium Suspension", [r.name for r in can.rows.all()])
         self.assertIn("Dexa", [m.name for m in gen.modalities.all()])
         self.assertIn("Mammography", [m.name for m in can.modalities.all()])
-        self.assertTrue(Centre.objects.filter(name="KLE Hubbali Branch").exists())
+
+    def test_admin_adds_a_centre_from_the_list_and_can_remove_it_until_it_is_used(self):
+        new = Centre.objects.create(name="New Scan Centre", code="NSC", active=True)
+        self.client.force_login(self.boss)
+        resp = self.client.get(reverse("consumption_setup"))
+        self.assertIn(new, list(resp.context["free_centres"]))
+        self.client.post(reverse("consumption_setup"), {"do": "add_centre", "centre": new.pk})
+        cc = ConsumptionCentre.objects.get(centre=new)
+        self.assertEqual(cc.modalities.count(), ConsumptionModality.objects.filter(active=True).count())
+        self.assertNotIn(new, list(self.client.get(reverse("consumption_setup")).context["free_centres"]))
+        self.client.post(reverse("consumption_setup"), {"do": "remove_centre", "id": cc.pk})
+        self.assertFalse(ConsumptionCentre.objects.filter(centre=new).exists())
+        self.assertTrue(Centre.objects.filter(pk=new.pk).exists())                     # still a centre in DiagTrack
+        self.assertIn(new, list(self.client.get(reverse("consumption_setup")).context["free_centres"]))
+
+    def test_a_centre_with_entries_cannot_be_removed(self):
+        self.post_entry(self.enter, **self.good())
+        cc = ConsumptionCentre.objects.get(centre=self.gen)
+        self.client.force_login(self.boss)
+        self.client.post(reverse("consumption_setup"), {"do": "remove_centre", "id": cc.pk})
+        self.assertTrue(ConsumptionCentre.objects.filter(pk=cc.pk).exists())
+        self.client.force_login(self.fixer)
+        self.assertEqual(self.client.post(reverse("consumption_setup"), {"do": "remove_centre", "id": cc.pk}).status_code, 403)
 
     # --- access ---
     def test_people_without_permission_cannot_open_the_module(self):
@@ -5041,8 +5079,10 @@ class StockTests(Base):
     def setUpTestData(cls):
         super().setUpTestData()
         from .models import ConsumptionRow, StockItem, StockMove
-        cls.gen = Centre.objects.get(name="KLE General Hospital")
-        cls.can = Centre.objects.get(name="KLE Cancer Hospital")
+        cls.gen = consumption_centre("KLE General Hospital", "KGH", drop_modalities=("Mammography",))
+        cls.can = consumption_centre("KLE Cancer Hospital", "KCH", drop_modalities=("Dexa", "Fluoroscopy"),
+                                     drop_rows=("Barium Suspension",))
+        cls.hub = consumption_centre("KLE Hubbali Branch", "KHB", drop_modalities=("Mammography",))
         mk = lambda u, perms="", **kw: User.objects.create_user(
             u, password="Demo@12345", role=User.REQUESTER, first_name=u.title(), consumption_access=perms, **kw)
         cls.stocker = mk("stocker", "stock_manage")
