@@ -532,6 +532,59 @@ revealed, exported or a document opened. The log lists the names of the fields t
 | Size | At most 2,000 employees and 5 MB per file |
 | The uploaded file | Kept on the server for up to one hour between the check and the import, then deleted (at once after a successful import). Delete your own copy too: it holds Aadhaar numbers and salaries |
 
+**Annual salary.** The salary on an employee's record is the **annual** amount (the template and Excel column are headed
+*Annual salary (INR)*). Letters use it as the annual salary and work out the monthly figure from it.
+
+**HR letters.** *Employee records, Letter templates.* From an employee's page, people with Manage access can issue five
+kinds of letter: **appointment**, **confirmation**, **increment**, **experience** and **relieving**. Each issued letter is
+saved with a reference number and can be downloaded as a **PDF** or a **Word** file at any time, by people with Manage
+access and by Management with access.
+
+*Before the first letter:*
+
+1. Open **Letterhead and signatory** (from the Letter templates page) and enter the address lines, the footer line (for
+   example the CIN), the signatory's name and designation, and optionally a picture of the signature. There is one signatory
+   for all letters. The logo and the organisation name come from **Settings**.
+2. Open **Letter templates**. The wording that comes with DiagTrack is **sample wording only**. Have your HR team or lawyer
+   review and rewrite it before any letter is issued.
+
+*Templates.* There is one list per kind of letter. Each template has a name, a subject, the wording, and rules for who is
+offered it: an **employee type** (for example a separate appointment wording for Contract and for Intern) and the
+**statuses** that may receive it (for example confirmation letters only for people on Probation). Experience and relieving
+letters can also be offered for people marked inactive. If more than one wording suits an employee, you choose between
+them when you generate the letter, and the one for their own employee type is shown first. A sample can be put back with
+**Restore the original wording**. In the wording:
+
+| Write | Result |
+| --- | --- |
+| A blank line | New paragraph |
+| `# Heading` | A heading |
+| `- text` and `1. text` | A bullet and a numbered line |
+| `**text**` | Bold |
+| `{{name}}`, `{{position}}`, `{{annual_ctc}}` and others | Values filled in from the record and the form. The editor lists every value a kind of letter can use |
+| `{{breakup_table}}` | The salary breakup table |
+| `{{signature}}` | The signatory block (added before the acceptance block, or at the end, if you do not place it) |
+| `{{acceptance}}` | A block where the employee signs and dates |
+| `{{page_break}}` | Start a new page |
+
+A template that uses a value that does not exist, or one that belongs to another kind of letter, is refused when you save
+it. **Preview with sample details** shows the result before you save.
+
+*Generating a letter.* Open the employee, press the kind of letter under **Letters** (only kinds that have a suitable
+template show), and fill in the form: the letter date, the details that kind of letter needs (appointment: reporting to,
+probation, notice period and working hours; confirmation: the confirmation date; increment: the effective date and the
+previous salary; experience and relieving: the last working day, and for relieving the resignation date). For appointment
+and increment letters enter the **annual salary** and the **salary breakup**. The breakup starts from the percentages in
+the template, and its amounts must add up to the annual salary. Press **Preview**, then **Issue letter**. DiagTrack will not
+issue a letter that is missing a value it needs (for example no signatory, or no home address when the wording uses it).
+
+*Issued letters.* The reference number is the work location's short code, the kind of letter and the year, then a running
+number, for example `KKP/APT/2026/0001`. The employee's page lists every letter with PDF and Word links. A letter is kept
+exactly as issued: changing the employee's salary later does not change an old letter. Letters are never deleted: a wrong
+one is **voided** with a reason (it stays listed as void) and a new one is issued. Issuing, downloading and voiding are
+recorded in the employee's activity log. The PDF uses Latin letters only; the Word file handles any script. The files are
+kept with the employee's photos and documents and are part of the normal backups.
+
 **Backups.** The employee tables and the uploaded photos and documents are part of the normal backups. Aadhaar, PAN and
 salary can only be read with the same secret key, which is already part of the backup.
 

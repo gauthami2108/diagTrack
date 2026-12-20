@@ -1,0 +1,38 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}{{ kind_label }}: {{ e.full_name }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>{{ kind_label }}</h1>
+  <p class="sub">For {{ e.full_name }}, {{ e.employee_id }} · {{ e.position.name }}, {{ e.department.name }} · {{ e.status.name }}. Check the details, press Preview, then Issue. An issued letter is saved with a reference number and can be downloaded as PDF or Word any time.</p></div>
+  <div class="head-actions"><a class="btn" href="{% url 'employee_detail' e.pk %}">Back to {{ e.first_name }}</a></div></div>
+{% if errors %}<div class="callout callout-bad" role="alert">{% icon 'circle-alert' %}<div><strong>Fix these first.</strong><ul>{% for x in errors %}<li>{{ x }}</li>{% endfor %}</ul></div></div>{% endif %}
+{% if options|length > 1 %}
+<form class="filters" method="get"><label class="field"><span>Wording</span><select name="template" onchange="this.form.submit()">{% for t in options %}<option value="{{ t.pk }}" {% if t.pk == tpl.pk %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label></form>
+{% endif %}
+<form class="form-card" method="post" novalidate>{% csrf_token %}
+  <input type="hidden" name="template" value="{{ tpl.pk }}">
+  <p class="sub">Wording: <b>{{ tpl.name }}</b>. {% if tpl.employee_type %}For {{ tpl.employee_type.name }} employees. {% endif %}The wording is kept under <a href="{% url 'letter_templates' %}">Letter templates</a>.</p>
+  <div class="field-row">
+    <label class="field"><span>Date of the letter <span class="bad-text" aria-hidden="true">*</span></span><input type="date" name="letter_date" value="{{ date_value }}" required></label>
+    {% if has_ctc %}<label class="field"><span>Annual salary (INR) <span class="bad-text" aria-hidden="true">*</span></span><input name="ctc" inputmode="decimal" value="{{ state.ctc|default_if_none:'' }}" autocomplete="off"></label>{% endif %}
+  </div>
+  {% for f in kind_fields %}
+  <label class="field"><span>{{ f.label }}{% if f.type != "money" %} <span class="bad-text" aria-hidden="true">*</span>{% endif %}</span>
+    <input name="f_{{ f.key }}" {% if f.type == "date" %}type="date"{% elif f.type == "int" %}type="number" min="1"{% else %}inputmode="{% if f.type == 'money' %}decimal{% else %}text{% endif %}"{% endif %} value="{{ f.value }}"></label>
+  {% endfor %}
+  {% if uses_table %}
+  <h3 class="kv-h">Salary breakup (per annum)</h3>
+  <div class="table-wrap"><table class="table"><thead><tr><th>Component</th><th>Per annum (Rs.)</th></tr></thead><tbody>
+    {% for n, a in state.breakup %}<tr><td><input name="bk_name" value="{{ n }}" aria-label="Component"></td><td><input name="bk_amt" value="{{ a }}" inputmode="decimal" aria-label="Amount"></td></tr>{% endfor %}
+    <tr><td><input name="bk_name" placeholder="Another component (optional)" aria-label="Component"></td><td><input name="bk_amt" inputmode="decimal" aria-label="Amount"></td></tr>
+  </tbody></table></div>
+  <p class="sub">The amounts must add up to the annual salary. <button class="btn btn-s" type="submit" name="action" value="recalc">Recalculate from the annual salary</button> uses the percentages in the template.</p>
+  {% endif %}
+  <div class="form-foot"><a class="btn" href="{% url 'employee_detail' e.pk %}">Cancel</a>
+    <button class="btn" type="submit" name="action" value="preview">Preview</button>
+    {% if preview %}<button class="btn btn-primary" type="submit" name="action" value="issue" data-confirm="Issue this letter to {{ e.full_name }}? It gets a reference number and is saved.">Issue letter</button>{% endif %}</div>
+</form>
+{% if preview %}
+<section class="panel"><header><h2>Preview</h2><span class="muted">The reference number is given when you issue it</span></header>
+  <p><b>Subject: {{ preview.subject }}</b></p>{{ preview.html }}</section>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}Letterhead and signatory{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Letterhead and signatory</h1><p class="sub">Used on every letter. The logo and organisation name come from Settings (<b>{{ site.org_name }}</b>).</p></div>
+  <div class="head-actions"><a class="btn" href="{% url 'letter_templates' %}">Letter templates</a></div></div>
+{% if problems %}<div class="callout callout-bad" role="alert">{% icon 'circle-alert' %}<div><ul>{% for x in problems %}<li>{{ x }}</li>{% endfor %}</ul></div></div>{% endif %}
+<form class="form-card" method="post" enctype="multipart/form-data">{% csrf_token %}
+  <label class="field"><span>Address under the letterhead</span><textarea name="address" rows="3" maxlength="600">{{ setup.address }}</textarea><small class="muted">One line per row, for example the registered office and phone.</small></label>
+  <label class="field"><span>Footer line</span><input name="footer" maxlength="250" value="{{ setup.footer }}"><small class="muted">For example the CIN and website. Printed at the bottom of every page.</small></label>
+  <div class="field-row"><label class="field"><span>Signatory's name</span><input name="signatory_name" maxlength="120" value="{{ setup.signatory_name }}"></label>
+    <label class="field"><span>Designation</span><input name="signatory_designation" maxlength="120" value="{{ setup.signatory_designation }}"></label></div>
+  <label class="field"><span>Signature picture (optional)</span><input type="file" name="signature" accept="image/png,image/jpeg,.png,.jpg,.jpeg"><small class="muted">PNG or JPG up to 1 MB, on a white or clear background.{% if setup.signature %} A signature is saved.{% endif %}</small></label>
+  {% if setup.signature %}<label class="check-pill"><input type="checkbox" name="clear_signature"><span>Remove the saved signature</span></label>{% endif %}
+  <div class="form-foot"><button class="btn btn-primary" type="submit">Save</button></div>
+</form>
+{% endblock %}

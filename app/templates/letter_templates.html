@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}Letter templates{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Letter templates</h1>
+  <p class="sub">The wording of each letter. The ones here are <b>samples</b> to start from: have your HR team or lawyer review and edit them before any letter is issued. A template is offered to an employee only when their type and status match it.</p></div>
+  <div class="head-actions"><a class="btn" href="{% url 'letter_setup' %}">{% icon 'settings' %}Letterhead and signatory</a><a class="btn" href="{% url 'employee_list' %}">Employee records</a></div></div>
+{% for kind, label, items in groups %}
+<section class="panel"><header><h2>{{ label }}</h2><a class="btn btn-s" href="{% url 'letter_template_new' %}?kind={{ kind }}">{% icon 'circle-plus' %}Add wording</a></header>
+  {% if items %}<div class="table-wrap"><table class="table"><thead><tr><th>Name</th><th>For</th><th>Statuses</th><th></th></tr></thead><tbody>
+    {% for t in items %}<tr><td><a href="{% url 'letter_template_edit' t.pk %}">{{ t.name }}</a>{% if not t.active %} <small class="muted">(off)</small>{% endif %}{% if t.sample_key %} <small class="muted">sample</small>{% endif %}</td>
+      <td>{{ t.employee_type.name|default:"Any type" }}</td>
+      <td>{% for s in t.statuses.all %}{{ s.name }}{% if not forloop.last %}, {% endif %}{% empty %}Any{% endfor %}{% if t.include_inactive %} <small class="muted">+ inactive employees</small>{% endif %}</td>
+      <td><a class="btn btn-s" href="{% url 'letter_template_edit' t.pk %}">Edit</a></td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<p class="muted">No wording yet.</p>{% endif %}
+</section>
+{% endfor %}
+{% endblock %}

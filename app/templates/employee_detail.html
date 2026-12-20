@@ -43,7 +43,7 @@
         {% if e.employee_type %}<div><dt>Type</dt><dd>{{ e.employee_type.name }}</dd></div>{% endif %}
         <div><dt>Work location</dt><dd>{{ e.work_location.name }}</dd></div>
         {% if full %}
-        {% if e.salary %}<div><dt>Salary (INR)</dt><dd>{% if reveal %}{{ e.salary }}{% else %}Hidden{% endif %}</dd></div>{% endif %}
+        {% if e.salary %}<div><dt>Annual salary (INR)</dt><dd>{% if reveal %}{{ e.salary }}{% else %}Hidden{% endif %}</dd></div>{% endif %}
         {% if e.probation_end %}<div><dt>Probation ends</dt><dd>{{ e.probation_end|date:"d M Y" }}</dd></div>{% endif %}
         {% if e.regularization_date %}<div><dt>Regularized</dt><dd>{{ e.regularization_date|date:"d M Y" }}</dd></div>{% endif %}
         {% endif %}
@@ -63,6 +63,15 @@
     </section>{% endif %}
   </div>
 </div>
+{% if full %}<section class="panel"><header><h2>Letters</h2></header>
+  {% if letter_kinds %}<p>{% for k, label, opts in letter_kinds %}<a class="btn btn-s" href="{% url 'letter_new' e.pk k %}">{{ label }}</a> {% endfor %}</p>
+  {% elif can_manage %}<p class="sub">No letter template suits this employee's type and status yet. Check <a href="{% url 'letter_templates' %}">Letter templates</a>.</p>{% endif %}
+  {% if letters %}<div class="table-wrap"><table class="table"><thead><tr><th>Reference</th><th>Letter</th><th>Date</th><th>Files</th>{% if can_manage %}<th></th>{% endif %}</tr></thead><tbody>
+    {% for l in letters %}<tr><td>{{ l.reference }}{% if l.voided %} <b class="warn-text">Voided</b>{% endif %}</td><td>{{ l.get_kind_display }}</td><td>{{ l.letter_date|date:"d M Y" }}</td>
+      <td><a href="{% url 'letter_download' l.pk 'pdf' %}">PDF</a> · <a href="{% url 'letter_download' l.pk 'docx' %}">Word</a></td>
+      {% if can_manage %}<td>{% if l.voided %}<small class="muted">{{ l.void_reason }}</small>{% else %}<form method="post" action="{% url 'letter_void' l.pk %}" style="display:inline">{% csrf_token %}<input name="reason" placeholder="Reason" maxlength="250" required aria-label="Reason" size="14"><button class="btn btn-s btn-ghost" type="submit" data-confirm="Void {{ l.reference }}? It stays on file marked void.">Void</button></form>{% endif %}</td>{% endif %}</tr>{% endfor %}
+  </tbody></table></div>{% else %}<p class="muted">No letters issued yet.</p>{% endif %}
+</section>{% endif %}
 {% if can_manage %}<section class="panel"><header><h2>Who opened or changed this record</h2></header>
   {% if log %}<ul class="file-list">{% for l in log %}<li><small class="muted">{{ l.at|date:"d M Y H:i" }}</small> {{ l.actor.display_name|default:"Someone" }}: {{ l.text }}</li>{% endfor %}</ul>{% else %}<p class="muted">Nothing yet.</p>{% endif %}
 </section>{% endif %}

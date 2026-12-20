@@ -53,7 +53,7 @@ COLUMNS = [
     ("Employment status", "status", True, "Must be on the Status list"),
     ("Employee type", "employee_type", False, "Must be on the Type list"),
     ("Work location", "work_location", True, "A centre's short code or its name"),
-    ("Salary (INR)", "salary", False, "A number"),
+    ("Annual salary (INR)", "salary", False, "A number: the yearly amount"),
     ("Probation end date", "probation_end", False, "A date"),
     ("Regularization date", "regularization_date", False, "A date"),
     ("House or block no.", "house", False, "Text"),

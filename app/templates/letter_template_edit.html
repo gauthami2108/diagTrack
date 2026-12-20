@@ -1,0 +1,37 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}{% if tpl %}{{ tpl.name }}{% else %}New {{ kind_label|lower }} wording{% endif %}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>{% if tpl %}{{ tpl.name }}{% else %}New {{ kind_label|lower }} wording{% endif %}</h1>
+  <p class="sub">{{ kind_label }}. Write the letter as plain text. Values in double curly brackets are filled from the employee's record and the form when a letter is generated.</p></div>
+  <div class="head-actions"><a class="btn" href="{% url 'letter_templates' %}">All templates</a></div></div>
+{% if errors %}<div class="callout callout-bad" role="alert">{% icon 'circle-alert' %}<div><strong>Not saved.</strong><ul>{% for x in errors %}<li>{{ x }}</li>{% endfor %}</ul></div></div>{% endif %}
+<div class="grid-2">
+<form class="form-card" method="post" novalidate>{% csrf_token %}
+  {% if not tpl %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
+  <label class="field"><span>Name</span><input name="name" maxlength="80" value="{{ v.name }}" required></label>
+  <div class="field-row">
+    <label class="field"><span>Offer to this type of employee</span><select name="employee_type"><option value="">Any type</option>{% for t in types %}<option value="{{ t.pk }}" {% if v.employee_type == t.pk|stringformat:"s" %}selected{% endif %}>{{ t.name }}</option>{% endfor %}</select></label>
+    <label class="check-pill"><input type="checkbox" name="active" {% if v.active %}checked{% endif %}><span>In use</span></label>
+  </div>
+  <fieldset class="field"><legend><span>Offer to employees with these statuses (none ticked: any status)</span></legend>
+    <div class="check-grid">{% for s in statuses %}<label class="check-pill"><input type="checkbox" name="statuses" value="{{ s.pk }}" {% if s.pk in v.statuses %}checked{% endif %}><span>{{ s.name }}</span></label>{% endfor %}
+    <label class="check-pill"><input type="checkbox" name="include_inactive" {% if v.include_inactive %}checked{% endif %}><span>Also employees marked inactive</span></label></div></fieldset>
+  <label class="field"><span>Subject line</span><input name="subject" maxlength="200" value="{{ v.subject }}" required></label>
+  <label class="field"><span>Letter wording</span><textarea name="body" rows="22" required style="font-family:monospace">{{ v.body }}</textarea></label>
+  {% if has_breakup %}<label class="field"><span>Salary breakup components</span><textarea name="breakup" rows="4" style="font-family:monospace" placeholder="Basic | 50&#10;House Rent Allowance | 20&#10;Special Allowance |">{{ v.breakup }}</textarea>
+    <small class="muted">One per line as Name | percent of the annual salary. Leave the percent empty on one line: it takes the balance. Put {% templatetag openvariable %}breakup_table{% templatetag closevariable %} where the table should appear.</small></label>{% endif %}
+  <div class="form-foot"><button class="btn" type="submit" name="action" value="preview">Preview with sample details</button><button class="btn btn-primary" type="submit" name="action" value="save">Save</button></div>
+</form>
+<div class="stack">
+  <section class="panel"><header><h2>How to write it</h2></header>
+    <ul class="file-list"><li>A blank line starts a new paragraph.</li><li><code># Heading</code> makes a heading.</li><li><code>- item</code> a bullet, <code>1. item</code> a numbered line.</li><li><code>**bold**</code> makes text bold.</li>
+    <li><code>{% templatetag openvariable %}acceptance{% templatetag closevariable %}</code> adds the employee's acceptance block, <code>{% templatetag openvariable %}page_break{% templatetag closevariable %}</code> starts a new page.</li>
+    <li><code>{% templatetag openvariable %}signature{% templatetag closevariable %}</code> puts the signatory block where you want it. Without it, the block is added before the acceptance block, or at the end.</li></ul></section>
+  <section class="panel"><header><h2>Values you can use</h2></header>
+    <ul class="file-list">{% for k, d in placeholders %}<li><code>{% templatetag openvariable %}{{ k }}{% templatetag closevariable %}</code> {{ d }}</li>{% endfor %}</ul></section>
+  {% if tpl and tpl.sample_key %}<section class="panel"><header><h2>Original sample</h2></header>
+    <form method="post">{% csrf_token %}<input type="hidden" name="action" value="restore"><p class="sub">Put the original sample wording back, replacing your changes.</p>
+    <button class="btn" type="submit" data-confirm="Replace the wording with the original sample? Your changes will be lost.">Restore the original wording</button></form></section>{% endif %}
+</div></div>
+{% if preview %}<section class="panel"><header><h2>Preview with sample details</h2></header><p><b>Subject: {{ preview.subject }}</b></p>{{ preview.html }}</section>{% endif %}
+{% endblock %}

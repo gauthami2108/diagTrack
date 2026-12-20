@@ -14,7 +14,7 @@ from django.utils import timezone
 
 from . import notify, services
 from .models import (ConsumptionCentre, ConsumptionEntry, ConsumptionLog, ConsumptionModality,
-                     ConsumptionValue)
+                     ConsumptionValue, EmployeeLetter)
 from .models import (Category, Centre, Department, Equipment, EscalationRule, Notification, OutboundMessage,
                      SiteSettings, SlaPolicy, Status, Ticket, User)
 
@@ -4542,7 +4542,7 @@ class EmployeeRecordsTests(Base):
         wb = load_workbook(io.BytesIO(self.client.get(reverse("employee_export")).content))
         header = [c.value for c in wb.active[1]]
         self.assertIn("Employee ID", header)
-        for h in ("Aadhaar", "PAN", "Salary (INR)", "Date of birth", "Address"):
+        for h in ("Aadhaar", "PAN", "Annual salary (INR)", "Date of birth", "Address"):
             self.assertNotIn(h, header)
 
     def test_manage_export_has_all_columns(self):
@@ -4556,7 +4556,7 @@ class EmployeeRecordsTests(Base):
         row = dict(zip(header, [c.value for c in ws[2]]))
         self.assertEqual(row["Aadhaar"], "123456789012")
         self.assertEqual(row["PAN"], "ABCDE1234F")
-        self.assertEqual(row["Salary (INR)"], 45000.0)
+        self.assertEqual(row["Annual salary (INR)"], 45000.0)
 
     def test_view_user_cannot_open_documents(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
@@ -4665,7 +4665,7 @@ class EmployeeRecordsTests(Base):
                       "Date hired", "Status", "Work location"):
             self.assertIn(f"<span>{label} {star}</span>", html, label)
         self.assertNotIn(f"<span>PAN card number {star}</span>", html)
-        self.assertNotIn(f"<span>Salary (INR) {star}</span>", html)
+        self.assertNotIn(f"<span>Annual salary (INR) {star}</span>", html)
 
     def test_inactive_needs_a_reason(self):
         _, e = self.add()
@@ -4705,7 +4705,7 @@ class EmployeeImportTests(Base):
     def person(self, **kw):
         d = {"First name": "Lakshmi", "Last name": "Rao", "Gender": "female", "Aadhaar number": "123456789012",
              "Department": "accounts", "Position": "Accountant", "Date hired": "01/06/2024",
-             "Employment status": "Confirmed", "Work location": "KKP", "Salary (INR)": 45000,
+             "Employment status": "Confirmed", "Work location": "KKP", "Annual salary (INR)": 45000,
              "PAN card number": "ABCDE1234F", "Date of birth": "04/03/1992"}
         d.update(kw)
         return d
@@ -4765,7 +4765,7 @@ class EmployeeImportTests(Base):
         self.upload(self.sheet(self.person()))
         e = Employee.objects.get()
         resp = self.upload(self.sheet({"First name": "Lakshmi", "Last name": "Rao", "Aadhaar number": "123456789012",
-                                       "Mobile": "9876500000", "Salary (INR)": ""}))
+                                       "Mobile": "9876500000", "Annual salary (INR)": ""}))
         self.assertEqual(resp.context["done"]["update"], 1)
         e.refresh_from_db()
         self.assertEqual(e.mobile, "9876500000")
@@ -5221,4 +5221,287 @@ class StockTests(Base):
         self.client.force_login(self.stocker)
         for url in (reverse("stock_overview"), reverse("stock_history"), reverse("stock_items"),
                     *[reverse("stock_move", args=[f]) for f in ("in", "issue", "opening", "adjust")]):
+            self.assertEqual(self.client.get(url).status_code, 200, url)
+
+
+class LetterTests(Base):
+    """HR letters: which template is offered, issuing with reference numbers, PDF and Word, stored copies, access."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from .models import Employee, EmployeeOption, LetterSetup, LetterTemplate
+        mk = lambda u, **kw: User.objects.create_user(u, password="Demo@12345", role=kw.pop("role", User.REQUESTER),
+                                                      first_name=u.title(), **kw)
+        cls.hr = mk("lhr", employee_access="manage")
+        cls.boss = mk("lboss", role=User.MANAGEMENT, employee_access="view")
+        cls.viewer = mk("lview", employee_access="view")
+        cls.nobody = mk("lnone")
+        o = EmployeeOption.objects
+        cls.dept, _ = o.get_or_create(kind="department", name="Accounts")
+        cls.pos, _ = o.get_or_create(kind="position", name="Accountant")
+        cls.st = {n: o.get(kind="status", name=n) for n in ("Probation", "Confirmed", "Notice period")}
+        cls.ty = {n: o.get(kind="type", name=n) for n in ("Full-time", "Intern", "Contract")}
+        cls.emp = Employee.objects.create(
+            employee_id=Employee.next_id(cls.kkp), first_name="Lakshmi", last_name="Rao", gender="Female",
+            department=cls.dept, position=cls.pos, date_hired=date(2026, 6, 1), status=cls.st["Probation"],
+            employee_type=cls.ty["Full-time"], work_location=cls.kkp, salary="600000.00", aadhaar="123456789012",
+            house="12-3", city="Hyderabad", pin_code="500072")
+        s = LetterSetup.get()
+        s.signatory_name, s.signatory_designation = "Dr. A. Kumar", "Managing Director"
+        s.address, s.footer = "Registered office, Hyderabad", "CIN U00000TG2000PLC000000"
+        s.save()
+        cls.LT, cls.Letter = LetterTemplate, None
+
+    def form(self, **kw):
+        d = {"template": self.LT.objects.get(sample_key="appointment").pk, "letter_date": "2026-06-01", "ctc": "600000",
+             "f_reporting_to": "the Accounts Manager", "f_probation_months": "6", "f_notice_days": "30",
+             "f_working_hours": "9 am to 6 pm", "bk_name": ["Basic", "HRA", "Special Allowance"],
+             "bk_amt": ["300000", "120000", "180000"], "action": "preview"}
+        d.update(kw)
+        return d
+
+    def go(self, user, kind="appointment", emp=None, **kw):
+        self.client.force_login(user)
+        return self.client.post(reverse("letter_new", args=[(emp or self.emp).pk, kind]), self.form(**kw))
+
+    # --- numbers ---
+    def test_indian_grouping_and_words(self):
+        from . import letters as L
+        self.assertEqual(L.inr(600000), "6,00,000")
+        self.assertEqual(L.inr(12345678), "1,23,45,678")
+        self.assertEqual(L.inr(999), "999")
+        self.assertEqual(L.words(650000), "Rupees Six Lakh Fifty Thousand Only")
+        self.assertEqual(L.words(12000000), "Rupees One Crore Twenty Lakh Only")
+        self.assertEqual(L.money("Rs. 6,00,000/-"), 600000)
+
+    def test_default_breakup_uses_percentages_and_the_balance(self):
+        from . import letters as L
+        rows = L.default_breakup(L.parse_components("Basic | 50\nHRA | 20\nSpecial |"), Decimal(600000))
+        self.assertEqual([(n, int(a)) for n, a in rows], [("Basic", 300000), ("HRA", 120000), ("Special", 180000)])
+
+    # --- which template is offered ---
+    def test_templates_follow_type_and_status(self):
+        from .views_letters import available_kinds, matching
+        kinds = {k for k, _, _ in available_kinds(self.emp)}
+        self.assertEqual(kinds, {"appointment", "confirmation"})                 # on probation
+        self.assertEqual([t.name for t in matching(self.emp, "appointment")], ["Appointment: general"])
+        intern = type(self.emp).objects.get(pk=self.emp.pk)
+        intern.employee_type = self.ty["Intern"]
+        self.assertEqual([t.name for t in matching(intern, "appointment")], ["Appointment: intern", "Appointment: general"])
+        intern.status = self.st["Notice period"]
+        self.assertEqual({k for k, _, _ in available_kinds(intern)}, {"experience", "relieving"})
+        intern.active = False
+        self.assertEqual({k for k, _, _ in available_kinds(intern)}, {"experience", "relieving"})
+        intern.status = self.st["Confirmed"]
+        self.assertFalse([k for k, _, _ in available_kinds(intern) if k in ("experience", "relieving")])
+
+    # --- access ---
+    def test_only_managers_generate_or_edit(self):
+        for user in (self.viewer, self.boss, self.nobody):
+            self.client.force_login(user)
+            self.assertEqual(self.client.get(reverse("letter_new", args=[self.emp.pk, "appointment"])).status_code, 403)
+            self.assertEqual(self.client.get(reverse("letter_templates")).status_code, 403)
+            self.assertEqual(self.client.get(reverse("letter_setup")).status_code, 403)
+
+    # --- generating ---
+    def test_preview_shows_the_letter_and_issues_nothing(self):
+        resp = self.go(self.hr)
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(resp.context["errors"])
+        self.assertContains(resp, "Lakshmi Rao")
+        self.assertContains(resp, "Rupees Six Lakh Only")
+        self.assertContains(resp, "6,00,000")
+        self.assertFalse(EmployeeLetter.objects.exists())
+
+    def test_issue_stores_the_letter_with_pdf_and_word(self):
+        import io
+        from docx import Document
+        resp = self.go(self.hr, action="issue")
+        self.assertEqual(resp.status_code, 302)
+        letter = EmployeeLetter.objects.get()
+        self.assertEqual(letter.reference, "KKP/APT/2026/0001")
+        self.assertEqual((letter.kind, letter.issued_by, letter.annual_ctc), ("appointment", self.hr, 600000))
+        self.assertIn("Dear Ms. Lakshmi Rao", letter.body)
+        pdf = letter.pdf.open("rb").read()
+        self.assertTrue(pdf.startswith(b"%PDF") and len(pdf) > 2000)
+        doc = Document(io.BytesIO(letter.docx.open("rb").read()))
+        text = "\n".join(p.text for p in doc.paragraphs)
+        self.assertIn("KKP/APT/2026/0001", text)
+        self.assertIn("Lakshmi Rao", text)
+        self.assertIn("Dr. A. Kumar", text)
+        table = [[c.text for c in r.cells] for r in doc.tables[0].rows]
+        self.assertEqual(table[-1], ["Total", "6,00,000", "50,000"])
+        self.assertTrue(ConsumptionLog.objects.count() == 0)                     # unrelated log untouched
+
+    def test_second_letter_gets_the_next_number_and_other_kinds_their_own(self):
+        self.go(self.hr, action="issue")
+        self.go(self.hr, action="issue")
+        refs = sorted(EmployeeLetter.objects.values_list("reference", flat=True))
+        self.assertEqual(refs, ["KKP/APT/2026/0001", "KKP/APT/2026/0002"])
+        self.client.force_login(self.hr)
+        self.client.post(reverse("letter_new", args=[self.emp.pk, "confirmation"]), {
+            "letter_date": "2026-12-01", "f_confirmation_date": "2026-12-01", "action": "issue",
+            "template": self.LT.objects.get(sample_key="confirmation").pk})
+        self.assertTrue(EmployeeLetter.objects.filter(reference="KKP/CNF/2026/0001").exists())
+
+    def test_breakup_must_add_up_and_can_be_recalculated(self):
+        resp = self.go(self.hr, bk_amt=["300000", "120000", "100000"])
+        self.assertTrue(any("adds up to" in e for e in resp.context["errors"]))
+        self.assertFalse(EmployeeLetter.objects.exists())
+        resp = self.go(self.hr, action="recalc", ctc="800000", bk_amt=["1", "2", "3"])
+        self.assertEqual([r[1] for r in resp.context["state"]["breakup"]], ["400000", "160000", "240000"])
+
+    def test_missing_details_stop_the_letter(self):
+        from .models import LetterSetup
+        s = LetterSetup.get()
+        s.signatory_name = ""
+        s.save()
+        resp = self.go(self.hr, action="issue")
+        self.assertTrue(any("signatory" in e for e in resp.context["errors"]))
+        s.signatory_name = "Dr. A. Kumar"
+        s.save()
+        resp = self.go(self.hr, f_reporting_to="", action="issue")
+        self.assertTrue(any("Reporting to" in e for e in resp.context["errors"]))
+        resp = self.go(self.hr, f_probation_months="0", action="issue")
+        self.assertTrue(resp.context["errors"])
+        self.assertFalse(EmployeeLetter.objects.exists())
+
+    def test_employee_with_no_address_is_told_to_fill_it_in(self):
+        t = self.LT.objects.get(sample_key="appointment")
+        t.body = t.body + "\n\nAddress: {{address}}"
+        t.save()
+        self.emp.house = self.emp.city = self.emp.pin_code = ""
+        self.emp.save()
+        resp = self.go(self.hr)
+        self.assertTrue(any("Home address" in e for e in resp.context["errors"]))
+
+    # --- keeping and retrieving ---
+    def test_issued_letter_does_not_change_when_the_record_changes(self):
+        self.go(self.hr, action="issue")
+        letter = EmployeeLetter.objects.get()
+        before = letter.body
+        self.emp.salary = "900000.00"
+        self.emp.first_name = "Changed"
+        self.emp.save()
+        self.client.force_login(self.hr)
+        self.client.get(reverse("letter_download", args=[letter.pk, "pdf"]))
+        letter.refresh_from_db()
+        self.assertEqual(letter.body, before)
+        self.assertIn("Lakshmi", letter.body)
+
+    def test_download_is_for_people_who_can_see_everything_and_is_logged(self):
+        from .models import EmployeeLog
+        self.go(self.hr, action="issue")
+        letter = EmployeeLetter.objects.get()
+        for user, code in ((self.hr, 200), (self.boss, 200), (self.viewer, 403), (self.nobody, 403)):
+            self.client.force_login(user)
+            self.assertEqual(self.client.get(reverse("letter_download", args=[letter.pk, "docx"])).status_code, code)
+        self.assertEqual(self.client.get(reverse("letter_download", args=[letter.pk, "exe"])).status_code, 403)
+        self.client.force_login(self.hr)
+        self.assertEqual(self.client.get(reverse("letter_download", args=[letter.pk, "exe"])).status_code, 404)
+        self.assertTrue(EmployeeLog.objects.filter(text__startswith="Downloaded appointment letter").exists())
+
+    def test_missing_file_is_made_again_from_the_saved_text(self):
+        self.go(self.hr, action="issue")
+        letter = EmployeeLetter.objects.get()
+        letter.pdf.storage.delete(letter.pdf.name)
+        self.client.force_login(self.hr)
+        resp = self.client.get(reverse("letter_download", args=[letter.pk, "pdf"]))
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(b"".join(resp.streaming_content).startswith(b"%PDF"))
+
+    def test_void_needs_a_reason_and_keeps_the_letter(self):
+        self.go(self.hr, action="issue")
+        letter = EmployeeLetter.objects.get()
+        self.client.force_login(self.hr)
+        self.client.post(reverse("letter_void", args=[letter.pk]), {"reason": " "})
+        letter.refresh_from_db()
+        self.assertFalse(letter.voided)
+        self.client.post(reverse("letter_void", args=[letter.pk]), {"reason": "Wrong salary"})
+        letter.refresh_from_db()
+        self.assertTrue(letter.voided)
+        self.assertEqual(EmployeeLetter.objects.count(), 1)
+        self.assertContains(self.client.get(reverse("employee_detail", args=[self.emp.pk])), "Voided")
+
+    def test_employee_page_shows_letters_to_the_right_people(self):
+        self.go(self.hr, action="issue")
+        url = reverse("employee_detail", args=[self.emp.pk])
+        self.client.force_login(self.hr)
+        page = self.client.get(url)
+        self.assertContains(page, "Appointment letter")
+        self.assertContains(page, "KKP/APT/2026/0001")
+        self.client.force_login(self.boss)
+        page = self.client.get(url)
+        self.assertContains(page, "KKP/APT/2026/0001")
+        self.assertNotContains(page, reverse("letter_new", args=[self.emp.pk, "appointment"]))
+        self.client.force_login(self.viewer)
+        self.assertNotContains(self.client.get(url), "KKP/APT")
+
+    # --- templates and setup ---
+    def test_template_with_unknown_placeholder_is_refused(self):
+        self.client.force_login(self.hr)
+        t = self.LT.objects.get(sample_key="confirmation")
+        data = {"name": t.name, "subject": t.subject, "body": t.body + "\n{{salary_slip}}", "action": "save", "active": "on"}
+        resp = self.client.post(reverse("letter_template_edit", args=[t.pk]), data)
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(any("salary_slip" in e for e in resp.context["errors"]))
+        t.refresh_from_db()
+        self.assertNotIn("salary_slip", t.body)
+        resp = self.client.post(reverse("letter_template_edit", args=[t.pk]), data | {"body": "Dear {{name}}, effective {{confirmation_date}}."})
+        self.assertEqual(resp.status_code, 302)
+        t.refresh_from_db()
+        self.assertEqual(t.body, "Dear {{name}}, effective {{confirmation_date}}.")
+
+    def test_a_placeholder_from_another_kind_is_refused(self):
+        self.client.force_login(self.hr)
+        resp = self.client.post(reverse("letter_template_new"), {
+            "kind": "confirmation", "name": "Mine", "subject": "Confirmed", "body": "Notice {{notice_days}} days",
+            "action": "save", "active": "on"})
+        self.assertTrue(any("notice_days" in e for e in resp.context["errors"]))
+        self.assertFalse(self.LT.objects.filter(name="Mine").exists())
+
+    def test_new_template_and_restore_the_sample(self):
+        self.client.force_login(self.hr)
+        self.client.post(reverse("letter_template_new"), {
+            "kind": "experience", "name": "Short experience", "subject": "Experience", "action": "save",
+            "body": "Worked as {{position}} until {{last_working_day}}.", "active": "on", "include_inactive": "on"})
+        self.assertTrue(self.LT.objects.filter(name="Short experience").exists())
+        t = self.LT.objects.get(sample_key="confirmation")
+        original = t.body
+        t.body = "changed"
+        t.save()
+        self.client.post(reverse("letter_template_edit", args=[t.pk]), {"action": "restore"})
+        t.refresh_from_db()
+        self.assertEqual(t.body, original)
+
+    def test_samples_all_fill_cleanly(self):
+        from .letter_samples import SAMPLES
+        from .views_letters import _sample_preview
+        from .models import LetterSetup, SiteSettings
+        for key, kind, name, _t, _s, _i, subject, body, breakup in SAMPLES:
+            errors, subj, html = _sample_preview(kind, subject, body, breakup, LetterSetup.get(), SiteSettings.load())
+            self.assertFalse(errors, name)
+            self.assertNotIn("{{", str(html), name)
+
+    def test_setup_saves_and_a_fake_signature_is_refused(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .models import LetterSetup
+        self.client.force_login(self.hr)
+        resp = self.client.post(reverse("letter_setup"), {
+            "address": "A", "footer": "F", "signatory_name": "New Signer", "signatory_designation": "Director",
+            "signature": SimpleUploadedFile("s.png", b"not a picture", "image/png")})
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(LetterSetup.get().signatory_name, "Dr. A. Kumar")
+        self.client.post(reverse("letter_setup"), {
+            "address": "A", "footer": "F", "signatory_name": "New Signer", "signatory_designation": "Director"})
+        self.assertEqual(LetterSetup.get().signatory_name, "New Signer")
+
+    def test_pages_render(self):
+        self.client.force_login(self.hr)
+        t = self.LT.objects.get(sample_key="appointment")
+        for url in (reverse("letter_templates"), reverse("letter_template_edit", args=[t.pk]),
+                    reverse("letter_template_new") + "?kind=increment", reverse("letter_setup"),
+                    reverse("letter_new", args=[self.emp.pk, "confirmation"]),
+                    reverse("letter_new", args=[self.emp.pk, "appointment"]), reverse("employee_list")):
             self.assertEqual(self.client.get(url).status_code, 200, url)

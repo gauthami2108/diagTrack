@@ -67,7 +67,8 @@ class EmployeeForm(forms.ModelForm):
                               widget=forms.TextInput(attrs={"inputmode": "numeric", "autocomplete": "off"}))
     pan = forms.CharField(label="PAN card number", max_length=10, required=False, help_text="For example ABCDE1234F.",
                           widget=forms.TextInput(attrs={"autocomplete": "off"}))
-    salary = forms.CharField(label="Salary (INR)", required=False,
+    salary = forms.CharField(label="Annual salary (INR)", required=False,
+                             help_text="The yearly amount.",
                              widget=forms.TextInput(attrs={"inputmode": "decimal", "autocomplete": "off"}))
 
     class Meta:
@@ -203,6 +204,10 @@ def employee_detail(request, pk):
     ctx = {"e": emp, "full": full, "reveal": reveal, "can_manage": request.user.can_manage_employees,
            "documents": emp.documents.all() if full else [],
            "log": emp.log.select_related("actor")[:30] if request.user.can_manage_employees else []}
+    if full:
+        from .views_letters import available_kinds
+        ctx["letters"] = emp.letters.select_related("issued_by")
+        ctx["letter_kinds"] = available_kinds(emp) if request.user.can_manage_employees else []
     return render(request, "employee_detail.html", ctx)
 
 
@@ -369,7 +374,7 @@ def employee_export(request):
             "Work location", "Mobile", "Email", "Active"]
     if full:
         head += ["Gender", "Date of birth", "Marital status", "Nationality", "Religion", "Landline",
-                 "Emergency contact", "Emergency number", "Aadhaar", "PAN", "Salary (INR)", "Probation end",
+                 "Emergency contact", "Emergency number", "Aadhaar", "PAN", "Annual salary (INR)", "Probation end",
                  "Regularization date", "Address", "Inactive on"]
     wb = Workbook()
     ws = wb.active

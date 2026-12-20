@@ -1422,3 +1422,80 @@ class StockMove(models.Model):
     class Meta:
         ordering = ["-date", "-created_at", "-pk"]
         indexes = [models.Index(fields=["item", "kind"])]
+
+
+
+# --------------------------------------------------------------------------
+# HR letters (appointment, confirmation, increment, experience, relieving)
+# --------------------------------------------------------------------------
+def letter_path(instance, filename):
+    return f"employees/{instance.employee.employee_id}/letters/{filename}"
+
+
+class LetterSetup(models.Model):
+    """One row: the letterhead and the single signatory used on every letter."""
+    address = models.TextField("address under the letterhead", blank=True,
+                               help_text="One line per row, for example the registered office and phone.")
+    footer = models.CharField("footer line", max_length=250, blank=True,
+                              help_text="For example the CIN and website. Printed at the bottom of every page.")
+    signatory_name = models.CharField(max_length=120, blank=True)
+    signatory_designation = models.CharField(max_length=120, blank=True)
+    signature = models.FileField(upload_to="brand/", blank=True, help_text="Optional picture of the signature (PNG or JPG).")
+
+    @classmethod
+    def get(cls):
+        return cls.objects.first() or cls.objects.create()
+
+
+class LetterTemplate(models.Model):
+    APPOINTMENT, CONFIRMATION, INCREMENT, EXPERIENCE, RELIEVING = (
+        "appointment", "confirmation", "increment", "experience", "relieving")
+    KINDS = [(APPOINTMENT, "Appointment letter"), (CONFIRMATION, "Confirmation letter"),
+             (INCREMENT, "Increment letter"), (EXPERIENCE, "Experience letter"), (RELIEVING, "Relieving letter")]
+    kind = models.CharField(max_length=12, choices=KINDS)
+    name = models.CharField(max_length=80)
+    employee_type = models.ForeignKey(EmployeeOption, null=True, blank=True, on_delete=models.SET_NULL,
+                                      related_name="+", limit_choices_to={"kind": "type"},
+                                      help_text="Offer this wording only to this type of employee. Empty means any type.")
+    statuses = models.ManyToManyField(EmployeeOption, blank=True, related_name="+", limit_choices_to={"kind": "status"},
+                                      help_text="Offer it only to employees with one of these statuses. None ticked means any.")
+    include_inactive = models.BooleanField(default=False, help_text="Also offer it for employees who are marked inactive.")
+    subject = models.CharField(max_length=200)
+    body = models.TextField()
+    breakup = models.TextField(blank=True, help_text="One component per line as 'Name | percent of annual salary'. "
+                                                      "Leave the percent empty on one line: it takes the balance.")
+    sample_key = models.CharField(max_length=30, blank=True, editable=False)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["kind", "name"]
+
+    def __str__(self):
+        return f"{self.get_kind_display()}: {self.name}"
+
+
+class EmployeeLetter(models.Model):
+    """An issued letter. The text and figures are kept as issued, so a reprint never changes."""
+    employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name="letters")
+    template = models.ForeignKey(LetterTemplate, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    kind = models.CharField(max_length=12, choices=LetterTemplate.KINDS)
+    reference = models.CharField(max_length=40, unique=True)
+    letter_date = models.DateField()
+    subject = models.CharField(max_length=200)
+    body = models.TextField()
+    fields = models.JSONField(default=dict, blank=True)
+    annual_ctc = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    breakup = models.JSONField(default=list, blank=True)
+    pdf = models.FileField(upload_to=letter_path, max_length=300, blank=True)
+    docx = models.FileField(upload_to=letter_path, max_length=300, blank=True)
+    issued_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    issued_at = models.DateTimeField(default=timezone.now)
+    voided = models.BooleanField(default=False)
+    void_reason = models.CharField(max_length=250, blank=True)
+    voided_on = models.DateField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-issued_at", "-pk"]
+
+    def __str__(self):
+        return self.reference

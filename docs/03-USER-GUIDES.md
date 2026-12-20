@@ -246,6 +246,9 @@ menu item.
   is made for you from the work location. Add photos and scanned documents on the same form.
 - **When someone leaves** (Manage only): press **Mark inactive** on their page and give the reason. Records are never
   deleted, and an employee can be made active again.
+- **Letters** (Manage only): on an employee's page, under **Letters**, press the kind of letter (appointment, confirmation,
+  increment, experience or relieving), check the details, press **Preview**, then **Issue letter**. Download it as PDF or
+  Word from the same list at any time. A wrong letter is voided, never deleted. Details: Administrator guide, section 7b.
 - **Many at once:** **Import from Excel** takes a filled template. The steps are in the Administrator guide, section 7b.
 - **Excel:** downloads what is on the screen. People with View get fewer columns.
 

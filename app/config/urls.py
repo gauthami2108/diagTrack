@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.contrib.auth import views as auth
 from django.urls import path
 
-from tickets import views, views_backup, views_consumption, views_stock, views_employees, views_import, views_insurance, views_licence
+from tickets import views, views_backup, views_consumption, views_stock, views_letters, views_employees, views_import, views_insurance, views_licence
 from tickets.signin import SignInForm
 
 handler403 = "tickets.views.error_403"
@@ -45,6 +45,13 @@ urlpatterns = [
     path("employees/import/template.xlsx", views_employees.employee_import_template, name="employee_import_template"),
     path("employees/files/<int:pk>/", views_employees.employee_doc, name="employee_doc"),
     path("employees/files/<int:pk>/delete/", views_employees.employee_doc_delete, name="employee_doc_delete"),
+    path("employees/letters/templates/", views_letters.letter_templates, name="letter_templates"),
+    path("employees/letters/templates/new/", views_letters.letter_template_edit, name="letter_template_new"),
+    path("employees/letters/templates/<int:pk>/", views_letters.letter_template_edit, name="letter_template_edit"),
+    path("employees/letters/setup/", views_letters.letter_setup, name="letter_setup"),
+    path("employees/letters/<int:pk>/void/", views_letters.letter_void, name="letter_void"),
+    path("employees/letters/<int:pk>/<slug:fmt>/", views_letters.letter_download, name="letter_download"),
+    path("employees/<int:pk>/letters/<slug:kind>/", views_letters.letter_new, name="letter_new"),
     path("employees/<int:pk>/", views_employees.employee_detail, name="employee_detail"),
     path("employees/<int:pk>/edit/", views_employees.employee_edit, name="employee_edit"),
     path("employees/<int:pk>/active/", views_employees.employee_active, name="employee_active"),
