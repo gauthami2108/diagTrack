@@ -5,7 +5,7 @@ DiagTrack; choose one:
 
 | | A. Windows, native install | B. Docker |
 | --- | --- | --- |
-| Runs on | Windows Server 2016, 2019, 2022, 2025 or Windows 11 | Any Linux server or Mac with Docker installed |
+| Runs on | Windows Server 2016, 2019, 2022, 2025, Windows 11 or Windows 10 (version 1809 or later) | Any Linux server or Mac with Docker installed |
 | Prerequisites | Installed by setup: Python and PostgreSQL 17 | Docker, installed by you beforehand |
 | Start | Double-click `Setup.cmd` or run `DiagTrack-Setup-2.0.0.exe` | `docker compose run --rm setup`, then `docker compose up -d` |
 | Pramodini | **The main server (Windows Server 2016)** | Available for a Linux server later |
@@ -31,7 +31,16 @@ finish with a report and a **recovery sheet**. Backups from one kind of install 
 
 - **Windows Server 2016.** Microsoft stops security updates on **12 January 2027**. Plan the move to Server 2022 or
   2025 before then; DiagTrack's move feature (Runbook, section 9) makes that a backup and restore.
-- **First install on a server that GitHub's automatic tests do not cover** (Server 2016, Windows 11): take a full
+- **Windows 10.** Setup accepts 64-bit Windows 10 version 1809 or later; update an older one to 22H2 first. Microsoft
+  ended free security updates for Windows 10 on **14 October 2025**, so a Windows 10 computer needs Extended Security
+  Updates (or must be an LTSC edition, which is still supported) to stay safe. Setup shows this as a warning and carries
+  on. Do not put a Windows 10 computer on the internet. For DiagTrack that holds employee records, prefer Windows Server
+  or Windows 11.
+- **A desktop Windows (10 or 11) is not a server.** DiagTrack is unreachable while the computer sleeps, is switched off
+  or restarts for updates. In Settings, System, Power, set Sleep to **Never**; set Windows Update **active hours** (and
+  turn off automatic restarts while people are signed in); plug it into a UPS; and give it a fixed address on your
+  network. Windows 10 and 11 **Home** editions work, but keep the computer signed in or use Pro so it can restart cleanly.
+- **First install on a server that GitHub's automatic tests do not cover** (Server 2016, Windows 10, Windows 11): take a full
   system backup or a VM snapshot of the server first, and run setup in a quiet hour.
 - Sign in to the server as a member of the Administrators group.
 - If the backup folder is on a NAS, have the share address (for example `\\nas01\backups\diagtrack`) and, if it needs

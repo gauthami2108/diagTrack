@@ -1,5 +1,5 @@
 """
-Native Windows install: Windows 11, Windows Server 2016, 2019, 2022, 2025.
+Native Windows install: Windows 10 (version 1809 or later), Windows 11, Windows Server 2016, 2019, 2022, 2025.
 
 Program:   C:\\Program Files\\DiagTrack      (app, python, service wrapper)
 Data:      C:\\ProgramData\\DiagTrack        (settings, encrypted secrets, attachments, status, logs)
@@ -626,6 +626,8 @@ def install(source, mode="new"):
     steps.start("pre")
     os_name, build, is_server = checks.check_windows()
     steps.info(os_name)
+    for note in checks.os_warnings(build, is_server, checks.windows_edition()):
+        steps.warn(note)
     problems, notes = checks.basics(str(DATA))
     for n in notes:
         steps.info(n)

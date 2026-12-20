@@ -274,7 +274,7 @@ migration operations is needed any more.
 `.github/workflows/ci.yml` runs all three and the code check, cancels the older run when a newer push arrives, plus a Docker setup with verify and test restore, a native install, update and
 removal on Windows Server 2022, and a move from Docker to native Windows. Unattended runs use `--answers file.json`
 with secrets in `DT_<KEY>` variables (see `ci/`). GitHub's job logs may be unreachable from some networks, so each
-job also reports its failures as annotations on the run. Windows Server 2016 and Windows 11 are not offered by GitHub and are
+job also reports its failures as annotations on the run. Windows Server 2016, Windows 10 and Windows 11 are not offered by GitHub and are
 first tested on the real machines.
 
 ## Not built yet

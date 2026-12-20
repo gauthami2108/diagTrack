@@ -1,5 +1,5 @@
 @echo off
-rem DiagTrack setup for Windows 11 and Windows Server 2016 or newer.
+rem DiagTrack setup for Windows 10 (1809 or later), Windows 11 and Windows Server 2016 or newer.
 rem Double-click this file. Windows asks for administrator rights once.
 setlocal
 cd /d "%~dp0"

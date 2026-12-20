@@ -38,7 +38,7 @@ function Fail($text, $todo) {
 Say ''
 Say '================================================================' 'Cyan'
 Say '  DiagTrack setup for Windows' 'White'
-Say '  Windows 11, Windows Server 2016, 2019, 2022 and 2025' 'Gray'
+Say '  Windows 10 (version 1809 or later), Windows 11, Windows Server 2016, 2019, 2022 and 2025' 'Gray'
 Say '================================================================' 'Cyan'
 
 # Files from a downloaded zip carry Windows' "from the internet" mark; remove it so the service wrapper can run.
@@ -49,12 +49,14 @@ Get-ChildItem -Path $Root -Recurse -File | Unblock-File -ErrorAction SilentlyCon
 $ProgressPreference = 'SilentlyContinue'
 
 # ---- Quick system check (the full check comes in the setup program) ---------------------------
-if (-not [Environment]::Is64BitOperatingSystem) { Fail 'DiagTrack needs 64-bit Windows.' 'Use a 64-bit Windows Server or Windows 11.' }
+if (-not [Environment]::Is64BitOperatingSystem) { Fail 'DiagTrack needs 64-bit Windows.' 'Use a 64-bit Windows Server, Windows 10 or Windows 11.' }
 $os = Get-CimInstance Win32_OperatingSystem
 $build = [int]$os.BuildNumber
-if ($os.ProductType -eq 1 -and $build -lt 22000) { Fail "$($os.Caption) is not supported." 'Use Windows 11, or Windows Server 2016 or newer.' }
+if ($os.ProductType -eq 1 -and $build -lt 17763) { Fail "$($os.Caption) is too old." 'Update Windows 10 to version 22H2 (Settings, Update and security), or use Windows 11 or Windows Server 2016 or newer.' }
 if ($os.ProductType -ne 1 -and $build -lt 14393) { Fail "$($os.Caption) is too old." 'Use Windows Server 2016 or newer.' }
 Say "System: $($os.Caption) (build $build)"
+if ($os.ProductType -eq 1 -and $build -lt 22000) { Say '  Note: Windows 10 no longer gets free security updates (support ended on 14 October 2025) unless it has Extended Security Updates or is an LTSC edition.' 'Yellow' }
+if ($os.ProductType -eq 1) { Say '  Note: this is a desktop Windows. Set Sleep to Never and choose active hours, or DiagTrack is unreachable while the computer sleeps or restarts.' 'Yellow' }
 
 # ---- 2. Python ------------------------------------------------------------------------------
 $versions = Get-Content -Raw -Path (Join-Path $PSScriptRoot '..\versions.json') | ConvertFrom-Json

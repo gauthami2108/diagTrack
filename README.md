@@ -34,7 +34,7 @@ your own server, natively on Windows or in Docker; ticket data never leaves the 
 
 Two ways to install; both ask every password at the start, install, check and report. Details: [Install guide](docs/01-INSTALL.md).
 
-| Windows Server 2016 to 2025, Windows 11 | Linux or Mac with Docker already installed |
+| Windows Server 2016 to 2025, Windows 11, Windows 10 (1809 or later) | Linux or Mac with Docker already installed |
 | --- | --- |
 | Download the zip from GitHub, extract it, double-click **Setup.cmd** | `git clone https://github.com/gauthami2108/diagTrack.git && cd diagTrack` |
 | Setup installs Python and PostgreSQL 17, the DiagTrack Windows service, the firewall rule and a backup safety net | `docker compose run --rm setup`, then `docker compose up -d`, then `docker compose run --rm setup verify` |

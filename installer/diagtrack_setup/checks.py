@@ -12,6 +12,34 @@ from .ui import Failed
 GB = 1024 ** 3
 
 
+# Windows 10 version 1809 (build 17763) is the oldest client Windows accepted. It is the same system core as
+# Windows Server 2019, and Windows Server 2016 (build 14393) is accepted too. Older Windows 10 can be updated free.
+CLIENT_MIN_BUILD = 17763
+LTSC_EDITIONS = ("EnterpriseS", "IoTEnterpriseS")      # Windows 10 LTSC / IoT LTSC: still supported by Microsoft
+
+
+def windows_edition():
+    """The edition id, for example Professional or EnterpriseS (a long-term servicing edition)."""
+    try:
+        return platform.win32_edition() or ""
+    except Exception:
+        return ""
+
+
+def os_warnings(build, is_server, edition=""):
+    """Things worth knowing about this Windows, shown during setup. Setup still goes ahead."""
+    out = []
+    if not is_server and build < 22000 and edition not in LTSC_EDITIONS:
+        out.append("Windows 10 no longer receives free security updates (support ended on 14 October 2025). "
+                   "Buy Extended Security Updates, or move to Windows 11 or Windows Server. Until then keep DiagTrack "
+                   "off the internet, and use it only on a protected network.")
+    if not is_server:
+        out.append("This is a desktop edition of Windows. In Settings, System, Power, set Sleep to Never, and set "
+                   "active hours so Windows does not restart during the working day. DiagTrack is not reachable "
+                   "while the computer sleeps or restarts.")
+    return out
+
+
 def windows_info():
     """(build, is_server, name)"""
     v = sys.getwindowsversion()
@@ -34,9 +62,10 @@ def check_windows():
     if is_server and build < 14393:
         raise Failed("DT-P02", f"{name} is too old.", "Windows Server 2016 is the oldest supported version.",
                      "Use Windows Server 2016 or newer.")
-    if not is_server and build < 22000:
-        raise Failed("DT-P03", f"{name} is not supported.", "Microsoft ended support for Windows 10 in October 2025.",
-                     "Use Windows 11, or Windows Server 2016 or newer.")
+    if not is_server and build < CLIENT_MIN_BUILD:
+        raise Failed("DT-P03", f"{name} is too old.", "Windows 10 version 1809 (build 17763) is the oldest supported.",
+                     "Update Windows 10 to version 22H2 (Settings, Update and security), or use Windows 11 or "
+                     "Windows Server 2016 or newer.")
     return name, build, is_server
 
 

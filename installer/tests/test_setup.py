@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "installer"))
 sys.path.insert(0, str(ROOT / "app"))
 
-from diagtrack_setup import common, docker_mode, ui, windows  # noqa: E402
+from diagtrack_setup import checks, common, docker_mode, ui, windows  # noqa: E402
 
 
 class UiTests(unittest.TestCase):
@@ -261,3 +261,58 @@ class ProgramSwitchTests(unittest.TestCase):
                 windows.update(self.source)
         stop.assert_called_once()
         start.assert_called_once_with(80)
+
+
+class WindowsVersionTests(unittest.TestCase):
+    """Which Windows versions setup accepts, and what it warns about."""
+
+    def check(self, build, product_type=1):
+        from types import SimpleNamespace
+        fake = SimpleNamespace(build=build, product_type=product_type)
+        with mock.patch.object(sys, "getwindowsversion", create=True, return_value=fake), \
+                mock.patch("platform.machine", return_value="AMD64"):
+            return checks.check_windows()
+
+    def test_windows_10_22h2_and_11_are_accepted(self):
+        self.assertEqual(self.check(19045)[0], "Windows 10 (build 19045)")
+        self.assertEqual(self.check(17763)[0], "Windows 10 (build 17763)")     # 1809 and LTSC 2019
+        self.assertEqual(self.check(22631)[0], "Windows 11 (build 22631)")
+
+    def test_old_windows_10_is_refused_with_the_way_forward(self):
+        with self.assertRaises(ui.Failed) as ctx:
+            self.check(17134)                                                  # version 1803
+        self.assertEqual(ctx.exception.code, "DT-P03")
+        self.assertIn("22H2", ctx.exception.todo)
+
+    def test_servers_are_unchanged(self):
+        self.assertEqual(self.check(14393, 3)[0], "Windows Server 2016")
+        self.assertEqual(self.check(20348, 3)[0], "Windows Server 2022")
+        with self.assertRaises(ui.Failed) as ctx:
+            self.check(9600, 3)                                                # Server 2012 R2
+        self.assertEqual(ctx.exception.code, "DT-P02")
+
+    def test_32_bit_and_arm_are_still_refused(self):
+        from types import SimpleNamespace
+        with mock.patch.object(sys, "getwindowsversion", create=True,
+                               return_value=SimpleNamespace(build=19045, product_type=1)), \
+                mock.patch("platform.machine", return_value="ARM64"):
+            with self.assertRaises(ui.Failed) as ctx:
+                checks.check_windows()
+        self.assertEqual(ctx.exception.code, "DT-P01")
+
+    def test_warnings(self):
+        win10 = checks.os_warnings(19045, False, "Professional")
+        self.assertTrue(any("14 October 2025" in w for w in win10))
+        self.assertTrue(any("Sleep" in w for w in win10))
+        ltsc = checks.os_warnings(19044, False, "EnterpriseS")                 # LTSC is still supported
+        self.assertFalse(any("14 October 2025" in w for w in ltsc))
+        self.assertTrue(any("Sleep" in w for w in ltsc))
+        win11 = checks.os_warnings(22631, False, "Professional")
+        self.assertFalse(any("14 October 2025" in w for w in win11))
+        self.assertTrue(any("Sleep" in w for w in win11))
+        self.assertEqual(checks.os_warnings(20348, True, "ServerStandard"), [])
+
+    def test_the_bootstrap_script_agrees_with_the_setup_program(self):
+        ps = (ROOT / "installer" / "windows" / "bootstrap.ps1").read_text(encoding="utf-8")
+        self.assertIn(f"-lt {checks.CLIENT_MIN_BUILD}", ps)
+        self.assertIn("-lt 14393", ps)

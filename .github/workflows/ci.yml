@@ -4,7 +4,7 @@
 #   docker           setup -> up -> verify -> test restore, and a move file for the next job
 #   windows          native install on Windows Server 2022: install, check, update, test restore, remove
 #   windows-move-in  native Windows install that moves in from the Docker move file
-# Windows Server 2016 and Windows 11 are not offered by GitHub: test those on the real server (see the runbook).
+# Windows Server 2016, Windows 10 and Windows 11 are not offered by GitHub: test those on the real server (see the runbook).
 name: ci
 on:
   push:
