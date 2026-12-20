@@ -36,6 +36,7 @@ administrator.
 
 1. Press **Raise a ticket**.
 2. Choose your **centre** and **what it is about**. A blue line shows which team it goes to.
+   If your administrator has linked you to particular departments, the list shows only those; ask them if a category you need is missing.
 3. If it is about a machine, choose the machine. Tick **It is not working at all right now** if it is down; this
    records the downtime.
 4. Answer any extra questions that appear, such as an error code.
@@ -52,6 +53,10 @@ already chosen; check the category and describe the fault.
 ## 4. Following your ticket
 
 **My tickets** lists every ticket you raised.
+
+On the **Home** page, four cards count your own tickets: **Open**, **To confirm** (fixed, waiting for you to confirm),
+**On hold** and **Completed** (resolved or closed). Click a card to see those tickets. A ticket on hold is still counted
+under Open as well.
 
 | Status | Meaning |
 | --- | --- |
@@ -200,3 +205,49 @@ cover.
 | `Ctrl B`, `Ctrl I` | Bold, italics, while writing |
 | `Ctrl Enter` | Save the comment |
 | `Esc` | Close a panel, a photo or the search |
+
+## 11. Daily consumption (centre staff)
+
+For people your administrator has given **Daily entry**. Each centre sends one entry a day with its cases, contrast
+cases, interventions, film sheets used and contrast used (in ml).
+
+1. Open **Daily consumption** in the side menu and press **Daily entry**.
+2. Choose your centre (if you have more than one) and the date. It starts on today. You can pick an earlier day, not a
+   future one.
+3. Type the figures in the tables. Leave a box empty if there were none.
+4. Press **Save and lock**. You see the saved entry. It is locked: nobody at the centre can change it.
+
+DiagTrack refuses negative numbers and figures that look like typing slips (above 100,000). A part cannot be larger than
+its total, for example **Body Cases** cannot be more than **Total Cases** for the same modality.
+
+**If you made a mistake.** Ask a person who can correct entries (your administrator or a manager they chose) to press
+**Unlock** on that entry. Then open **Entries**, find it and press **Fix and save**, correct the figures and save. It locks
+again by itself.
+
+**Stock.** The contrast agents and films you enter are taken off your centre's stock automatically when you save. Open
+**Stock** to see what your centre has left and its history. If your stock goes below zero or gets low, you see a warning
+after saving. Your entry is still saved: tell the person who looks after stock so the opening balance or the next delivery
+can be recorded.
+
+**Pending today.** The Daily consumption page shows whether your centre has submitted today. Centres that have not
+submitted are listed for the people who oversee them.
+
+## 12. Employee records (people with access)
+
+For the HR team and managers your administrator has given **Employee records access**. Everyone else does not see the
+menu item.
+
+- **Find someone:** open **Employee records** and type the employee ID (for example `KKP-E0001`) or part of the name. Use
+  **Active**, **Inactive** or **Everyone** to widen the search.
+- **Open a record:** click the name. With **View** access you see name, ID, photo, department, position, work location,
+  status and contact details. People with **Manage** access (and Management) see everything. Salary and Aadhaar/PAN
+  numbers are hidden until you press **Show salary and ID numbers**; that is recorded.
+- **Add or change** (Manage only): press **Add employee**, or **Edit** on a record. Fields marked * must be filled. The ID
+  is made for you from the work location. Add photos and scanned documents on the same form.
+- **When someone leaves** (Manage only): press **Mark inactive** on their page and give the reason. Records are never
+  deleted, and an employee can be made active again.
+- **Many at once:** **Import from Excel** takes a filled template. The steps are in the Administrator guide, section 7b.
+- **Excel:** downloads what is on the screen. People with View get fewer columns.
+
+Employee records hold sensitive personal data. Do not share the downloaded Excel file or send it by email or chat; delete
+it when you have finished with it.

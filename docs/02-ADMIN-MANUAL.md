@@ -7,6 +7,8 @@ Sign in as an administrator. The side menu then shows extra items under **Admini
 
 - **Masters and rules**: the unified native management hub with dedicated multi-line pill tabs for all 13 administrative entities: Centres, Departments, Categories & questions, SLA policies, Escalation rules, Users & access, Sign-in locks, Vendors, Equipment register, Preventive maintenance schedules, Sent alerts, Ticket history audit trail, and Vendor calls. Features native tables, instant auto-submitting filters, multi-column sorting, search, pagination, and modal quick-add dialogs in one cohesive interface.
 - **Insurance** (under **Oversee**, only for administrators and people you give Insurance access): every insurance policy with its dates and documents. See section 7a.
+- **Employee records** (under **Oversee**, only for administrators and people you give Employee records access): every employee's details and documents. See section 7b.
+- **Daily consumption** (under **Oversee**, only for administrators and people you give its permissions): each centre's daily entry, reports and the stock of contrast and films. See section 7c.
 - **Import from Excel**: add or change centres, vendors, departments, people, equipment and insurance policies from one workbook.
 - **Backups**: backup folders, schedules, retention, Back up now, restores and moving to another server.
 - **Message templates**: the wording of email, SMS, WhatsApp and Telegram alerts, and which alerts go out on each channel.
@@ -79,7 +81,7 @@ photo themselves, under their name at the top right.
 
 | Role | Can do | Sees |
 | --- | --- | --- |
-| Requester | Raise tickets, reply, raise the priority once, confirm a fix or reopen, cancel before work starts | Own tickets |
+| Requester | Raise tickets (only for the departments assigned to them, when any are), reply, raise the priority once, confirm a fix or reopen, cancel before work starts | Own tickets |
 | Agent | Everything a requester can, plus start work, hold, resolve, transfer, log vendor calls, write internal notes, bulk ticket actions | Tickets of their departments at their centres |
 | Department head | Everything an agent can, plus assign and reassign, change priority, cancel, bulk reassign/status | All tickets of their departments |
 | Centre manager | Raise, reply, internal notes, dashboards, centres, reports, equipment | All tickets of their centres |
@@ -91,7 +93,11 @@ For each person:
 
 - **Centres:** where they work (requesters, managers) or which centres they cover (agents). An agent with no centre
   ticked covers every centre.
-- **Departments:** only for agents and department heads.
+- **Departments:** for agents and department heads, the teams they work in. For a requester, optional: when departments
+  are ticked, the person can raise tickets only for the categories of those departments, and the list on Raise a ticket
+  shows only those. With none ticked a requester sees every category. Centres limit which centres they can raise for.
+- **Employee records access and Daily consumption permissions:** extra settings that sit on top of the role. See
+  sections 7b and 7c.
 - **Email, mobile, and Telegram Chat ID:** needed for email, SMS, WhatsApp and Telegram alerts. Write the mobile number with the country code (e.g. 919876543210).
 - **When someone leaves:** untick **Active**. Do not delete people; their name stays on the tickets they handled.
 - **Forgotten password:** open the person and use the link in the password line to set a new one. Changing a password automatically invalidates all existing active sessions on other devices.
@@ -456,6 +462,152 @@ new policy with its own reminders. A policy recorded more than 30 days after it 
 A policy shows as **Expiring soon** once it is within its first-reminder number of days of expiry. **Excel** downloads the
 list as filtered on screen.
 
+## 7b. Employee records
+
+*Oversee, Employee records.* A register of every employee: personal details, job details, address and scanned documents.
+It holds Aadhaar and PAN numbers, salaries and birth dates, so it is closed to everyone except administrators and the
+people you give access.
+
+**Who sees what.** Like Insurance, access is not tied to a role. Administrators always have full access. For anyone else
+set **Employee records access** under **Masters and rules, Users** when you add or edit them:
+
+- **No access** (the default): no menu item, and the pages, documents and export are closed.
+- **View**: sees name, employee ID, photo, department, position, work location, status, type, mobile, email and hire
+  date. Salary, Aadhaar, PAN, birth date, gender, religion, family and emergency contacts, address, probation dates and
+  scanned documents are hidden: on screen, in the Excel export and from direct links.
+- **Manage**: sees everything and may add, edit, mark inactive and active again, upload and remove documents, keep the
+  drop-down lists and import from Excel.
+- **Management** with View or Manage sees every detail but cannot change anything.
+
+Use Manage for the HR team, and View or nothing for everyone else. No system role is needed.
+
+**Adding an employee.** Press **Add employee** and fill in the form. Fields marked * are required: first and last name,
+gender, Aadhaar number, department, position, date hired, employment status and work location.
+
+- **Employee ID** is made when you save: the work location's short code, then `-E` and a running number for that
+  location (for example `KKP-E0001`, `KKP-E0002`). It never changes, even if the work location is changed later.
+- **Aadhaar** must be 12 digits, **PAN** must look like ABCDE1234F. The same Aadhaar or PAN cannot be recorded twice.
+- **Photo**: JPG or PNG up to 2 MB. **Scanned documents**: PDF, JPG or PNG up to 5 MB each; several at a time. The
+  type is checked from the file itself, not just its name.
+- **Department, position, status and type** come from lists that you keep yourself (next paragraph). **Work location**
+  is the list of centres.
+
+**Drop-down lists.** *Employee records, Drop-down lists.* Add the departments, positions, employment statuses and employee
+types your organisation uses. Add your departments and positions before the first employee or import: they start
+empty (statuses and types come with a few common choices). **Hide** removes a choice from new records; employees who
+already have it keep it. Nothing is deleted.
+
+**Searching and the list.** Search by employee ID or by part of a name. Choose **Active**, **Inactive** or **Everyone**.
+**Excel** downloads what is on screen; people with View get the limited columns, people with Manage or Management get all of
+them.
+
+**Salary and ID numbers.** On an employee's page they show masked (for example `XXXX XXXX 9012`, `Hidden`). **Show salary
+and ID numbers** reveals them for that visit, and the reveal is recorded. In the database, Aadhaar, PAN and salary are
+stored encrypted.
+
+**People who leave.** Records are never deleted. On the employee's page use **Mark inactive** and give a reason (it is
+required). They stay on file, appear under **Inactive** or **Everyone**, and can be made active again.
+
+**Activity.** Each employee's page shows people with Manage access who opened or changed it, what changed, when it was
+revealed, exported or a document opened. The log lists the names of the fields that changed but never salary or ID numbers.
+
+**Import from Excel.** *Employee records, Import from Excel.* For loading many employees at once.
+
+1. Press **Download the template**. It has one column per field (required ones marked *), drop-down lists taken from
+   your lists, a **Lists** sheet and a **Read me** sheet.
+2. Fill in one employee per row and upload the file, then press **Check the file**. Every row is checked with the same
+   rules as the form. Nothing is saved yet.
+3. If rows need fixing, you see each problem with its row number and nothing is saved: correct the file and upload again.
+   When the page says **Ready to import**, press **Import**. Everything is saved together.
+
+| Rule | Detail |
+| --- | --- |
+| New or existing | A row whose Aadhaar number is already on record **updates** that employee; any other row is **added** with a new ID |
+| Empty cells | On an update, an empty cell leaves the current value. A filled cell sets it |
+| Lists | Department, position, status and type must already be on the lists, spelled the same way. Otherwise the row is refused: add the name under **Drop-down lists** first |
+| Work location | A centre's short code or its name |
+| Dates | Day-month-year, for example 31/12/1990, or an Excel date |
+| Removing | Imports never delete anyone. Mark people inactive on their page |
+| Photos and documents | Cannot come from Excel. Add them on each employee's page |
+| Size | At most 2,000 employees and 5 MB per file |
+| The uploaded file | Kept on the server for up to one hour between the check and the import, then deleted (at once after a successful import). Delete your own copy too: it holds Aadhaar numbers and salaries |
+
+**Backups.** The employee tables and the uploaded photos and documents are part of the normal backups. Aadhaar, PAN and
+salary can only be read with the same secret key, which is already part of the backup.
+
+## 7c. Daily consumption and stock
+
+*Oversee, Daily consumption.* Each centre sends one entry a day: cases by modality, contrast cases,
+interventions, film sheets used and contrast used. Head Office keeps the stock of contrast agents and films, issues it
+to the centres, and every daily entry uses stock up automatically.
+
+**Getting started (once).**
+
+1. The centres KLE General Hospital, KLE Cancer Hospital and KLE Hubbali Branch are added for you. Check their short codes
+   under **Masters and rules, Centres**.
+2. Under **Masters and rules, Users**, tick **Daily consumption permissions** for each person (below). For centre staff,
+   also tick their centre, so their Daily entry goes to their own centre.
+3. Open **Daily consumption, Stock** and enter an **Opening balance** for every item at Head Office and at each centre.
+   Until you do, daily entries take stock below zero. You get a warning, nothing is blocked.
+
+**Permissions.** Set per person, and a person may have several. Administrators have all of them.
+
+| Permission | What it allows |
+| --- | --- |
+| Daily entry | Submit the daily entry for their own centres (all centres when none is ticked on the user), see those entries, and see those centres' stock and history |
+| Reports | Reports for every centre, with print |
+| Export | Download reports to Excel |
+| Correct entries | Unlock, edit and delete entries, and see the activity log |
+| Stock view | Balances and history for Head Office and every centre, read only |
+| Stock manage | Everything in Stock view, plus add stock, issue to centres, opening balances, corrections and the stock items |
+
+Only administrators change what the form asks for (Setup, below).
+
+**The daily entry.** *Daily consumption, Daily entry.* Choose the centre and the date (today by default; earlier dates
+are allowed, future dates are not), fill in the figures and press **Save and lock**. There is one entry per centre per
+date. A box left empty counts as zero. DiagTrack refuses negative numbers, impossible figures (above 100,000) and a part
+that is larger than its total, for example Body cases above Total cases.
+
+**Correcting a wrong entry.** A locked entry cannot be changed by the centre. A person with **Correct entries** (or an
+administrator) presses **Unlock** on the **Entries** page. The centre then opens **Fix and save**, corrects the figures and
+saves: it locks again. People with Correct entries may also edit a locked entry directly (it stays locked) and **Delete**
+an entry. Every submission, edit, unlock, delete and export is in the **Activity log**.
+
+**Dashboard.** Shows how many centres have submitted today, which are still missing, the latest entries and, for people
+who can see stock, how many items are low or below zero.
+
+**Reports.** *Daily consumption, Reports.* Choose a centre or all centres, then **Daily**, **Weekly** (Sunday to Saturday),
+**Monthly** or **Custom**. Each section shows its rows by modality with a total. The headline figure of a section adds only
+the rows marked *In the total* in Setup: Total cases, Total contrast cases and Procedures, and every film and contrast row.
+So Body cases and Bedside, which are parts of Total cases, are not counted twice. **Print** prints the page; **Excel**
+(needs Export) gives a Totals sheet and a Daily detail sheet.
+
+**Stock.** *Daily consumption, Stock.* One table: each item against Head Office, each centre and all centres. Red is below
+zero, amber is at or under the item's reorder level.
+
+- **Add stock**: stock received at Head Office.
+- **Issue to centre**: moves stock from Head Office to a centre.
+- **Opening balance**: the balance you start with, at Head Office or a centre.
+- **Correct a balance**: a correction after a count; it may be negative and needs a reason.
+- **Items**: the list of items, their unit and optional reorder level. Hide an item instead of deleting it.
+- **History**: every movement, with filters by item, kind, place and date.
+
+A daily entry deducts the total of all columns of each contrast or film row from its centre, in the same save. Correcting
+an entry replaces its deduction; deleting an entry puts the stock back. Stock below zero or at the reorder level only
+gives a warning after saving, it never stops an entry or a movement. Rows that count cases (not contrast or film) use no
+stock.
+
+**Setup (administrators).** *Daily consumption, Setup.*
+
+- **Centres**: which centres send entries, and for each one which columns (modalities) and rows its form shows, for
+  example Dexa and Fluoroscopy for General and Mammography for Cancer, or no Barium Suspension at Cancer.
+- **Columns**: add a modality, or hide one.
+- **Sections and rows**: for each section, its unit (ml, sheets), the columns it offers and its rows. Per row choose
+  **Shown**, **In the total**, **Part of the first total row** and the **Stock item used up**. Add a new row at the bottom.
+  Existing entries keep their figures when you change the form.
+
+**Backups.** All of this is in the database and is included in the normal backups.
+
 ## 8. Message templates
 
 *Side menu, Message templates.* One page per event: New ticket, Assigned, Work started, On hold, Resolved, Closed,
@@ -616,4 +768,5 @@ policies at once, for example when setting up all the centres, or when a new cen
 | Insurance | One row per policy. **Cover type** must be a name from the Cover types tab. **Centres** are codes separated by commas, or `All` (also when left empty on a new row) for every centre or the head office. **Covers** is free text and **Next premium due** a date. Put **Yes** under **Renewed** for a policy a later one has replaced, so it sends no reminders. Policy documents cannot come from Excel: add them on each policy's page. Until then the policy shows **No document** in the list |
 | Machine value | The Equipment sheet has an optional **Value** column (rupees). It drives the uninsured machine check |
 | Licences | One row per licence or certificate. Matched by name, number and issue date. Centres, responsible people and the first reminder work as for policies. Documents are added on each licence's page |
+| Employees | Not in this workbook. Employees have their own import under **Employee records, Import from Excel** (section 7b), because it holds personal and salary details and needs Manage access |
 | Claims | One row per claim. The policy is found by insurer and policy number (add **Policy start date** if two policies share a number), and may be one added on the Insurance sheet of the same file. A claim is matched by policy, incident date and what happened. **Machine** is the machine's name, or `Name (CENTRE CODE)` |
