@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.contrib.auth import views as auth
 from django.urls import path
 
-from tickets import views, views_backup, views_consumption, views_employees, views_import, views_insurance, views_licence
+from tickets import views, views_backup, views_consumption, views_stock, views_employees, views_import, views_insurance, views_licence
 from tickets.signin import SignInForm
 
 handler403 = "tickets.views.error_403"
@@ -32,6 +32,10 @@ urlpatterns = [
     path("consumption/reports/", views_consumption.consumption_reports, name="consumption_reports"),
     path("consumption/reports/export.xlsx", views_consumption.consumption_export, name="consumption_export"),
     path("consumption/log/", views_consumption.consumption_log, name="consumption_log"),
+    path("consumption/stock/", views_stock.stock_overview, name="stock_overview"),
+    path("consumption/stock/history/", views_stock.stock_history, name="stock_history"),
+    path("consumption/stock/items/", views_stock.stock_items, name="stock_items"),
+    path("consumption/stock/<slug:form>/", views_stock.stock_move, name="stock_move"),
     path("consumption/setup/", views_consumption.consumption_setup, name="consumption_setup"),
     path("employees/", views_employees.employee_list, name="employee_list"),
     path("employees/new/", views_employees.employee_new, name="employee_new"),

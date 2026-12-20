@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}Stock{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Stock</h1><p class="sub">{% if sees_all %}Head Office and every centre. {% else %}Your centres' stock. {% endif %}Red is below zero, amber is at or under the reorder level.</p></div>
+  <div class="head-actions">
+    <a class="btn" href="{% url 'consumption_home' %}">Daily consumption</a>
+    <a class="btn" href="{% url 'stock_history' %}">{% icon 'list' %}History</a>
+    {% if can_manage %}<a class="btn" href="{% url 'stock_items' %}">{% icon 'sliders-horizontal' %}Items</a>
+    <a class="btn" href="{% url 'stock_move' 'opening' %}">Opening balance</a>
+    <a class="btn" href="{% url 'stock_move' 'adjust' %}">Correct a balance</a>
+    <a class="btn btn-primary" href="{% url 'stock_move' 'in' %}">{% icon 'circle-plus' %}Add stock</a>
+    <a class="btn btn-primary" href="{% url 'stock_move' 'issue' %}">{% icon 'arrow-right-left' %}Issue to centre</a>{% endif %}
+  </div></div>
+{% if rows %}
+<div class="table-wrap cons-scroll"><table class="cons-table"><thead><tr><th>Item</th><th>Unit</th>{% for c in cols %}<th>{{ c.label }}</th>{% endfor %}{% if cols|length > 1 %}<th>All centres</th>{% endif %}</tr></thead><tbody>
+{% for r in rows %}<tr><td>{{ r.item.name }}{% if not r.item.active %} <small class="muted">(hidden)</small>{% endif %}{% if r.item.category %}<br><small class="muted">{{ r.item.category }}</small>{% endif %}</td><td>{{ r.item.unit }}</td>
+  {% for c in r.cells %}<td class="{% if c.state == 'neg' %}cons-neg{% elif c.state == 'low' %}cons-low{% endif %}">{{ c.qty|floatformat:"-2" }}</td>{% endfor %}
+  {% if cols|length > 1 %}<td class="total">{{ r.total|floatformat:"-2" }}</td>{% endif %}</tr>{% endfor %}
+</tbody></table></div>
+{% if can_manage %}<p class="sub">New to this? Enter an <b>Opening balance</b> for each item at Head Office and at each centre first. Until then, daily entries take stock below zero (you get a warning, nothing is blocked).</p>{% endif %}
+{% else %}<div class="empty-big">{% icon 'activity' %}<h2>No stock items yet</h2><p>{% if can_manage %}Add items first.{% else %}Ask the stock team to set them up.{% endif %}</p></div>{% endif %}
+{% endblock %}

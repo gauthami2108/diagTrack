@@ -6,6 +6,7 @@
   <div class="head-actions">
     {% if can_enter %}<a class="btn btn-primary" href="{% url 'consumption_entry' %}">{% icon 'circle-plus' %}Daily entry</a>{% endif %}
     <a class="btn" href="{% url 'consumption_list' %}">{% icon 'list' %}Entries</a>
+    {% if can_stock %}<a class="btn" href="{% url 'stock_overview' %}">{% icon 'hard-drive' %}Stock</a>{% endif %}
     {% if "reports" in request.user.consumption_perms %}<a class="btn" href="{% url 'consumption_reports' %}">{% icon 'chart-column' %}Reports</a>{% endif %}
     {% if "correct" in request.user.consumption_perms %}<a class="btn" href="{% url 'consumption_log' %}">{% icon 'clock' %}Activity log</a>{% endif %}
     {% if request.user.is_admin %}<a class="btn" href="{% url 'consumption_setup' %}">{% icon 'sliders-horizontal' %}Setup</a>{% endif %}
@@ -15,6 +16,7 @@
   <div class="cons-card is-ok"><small>Submitted today</small><b>{{ n_done }}</b></div>
   <div class="cons-card"><small>Centres</small><b>{{ n_centres }}</b></div>
   <div class="cons-card {% if n_pending %}is-bad{% else %}is-ok{% endif %}"><small>Still to submit today</small><b>{{ n_pending }}</b></div>
+  {% if stock_alerts is not None %}<a class="cons-card {% if stock_alerts %}is-bad{% else %}is-ok{% endif %}" href="{% url 'stock_overview' %}" style="text-decoration:none;color:inherit"><small>Stock low or below zero</small><b>{{ stock_alerts }}</b></a>{% endif %}
 </div>
 <div class="grid-2">
   <section class="panel"><header><h2>Recent entries</h2></header>

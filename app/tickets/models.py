@@ -145,6 +145,8 @@ class User(AbstractUser):
         ("reports", "Reports: every centre, with print"),
         ("export", "Export reports to Excel"),
         ("correct", "Correct entries: unlock, edit, delete and see the activity log"),
+        ("stock_view", "Stock: see balances and history for Head Office and every centre"),
+        ("stock_manage", "Stock: add stock, issue to centres, opening balances, manage items"),
     ]
     consumption_access = models.CharField(
         max_length=80, blank=True, default="",
@@ -1303,6 +1305,8 @@ class ConsumptionRow(models.Model):
     name = models.CharField(max_length=80)
     order = models.PositiveSmallIntegerField(default=0)
     active = models.BooleanField(default=True)
+    stock_item = models.ForeignKey("StockItem", null=True, blank=True, on_delete=models.SET_NULL, related_name="rows",
+                                   help_text="Stock deducted when this row is filled in (the total across all columns).")
     counts = models.BooleanField(default=True, help_text="Included in the section total and the headline figure.")
     part_of_total = models.BooleanField(
         default=False, help_text="A part of the first counted row (for example Body cases of Total cases), "
@@ -1373,3 +1377,48 @@ class ConsumptionLog(models.Model):
 
     class Meta:
         ordering = ["-at", "-pk"]
+
+
+
+class StockItem(models.Model):
+    name = models.CharField(max_length=80, unique=True)
+    unit = models.CharField(max_length=15, default="ml", help_text="For example ml or sheets.")
+    category = models.CharField(max_length=40, blank=True)
+    reorder_level = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True,
+        help_text="Warn when Head Office or a centre has this much or less left.")
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["category", "name"]
+
+    def __str__(self):
+        return self.name
+
+
+class StockMove(models.Model):
+    """One line of the stock ledger. A balance is never stored: it is worked out from these lines.
+
+    opening   starting balance at a centre (or Head Office when centre is empty)
+    stock_in  received at Head Office from a supplier
+    issue     Head Office to the centre
+    consumed  used at the centre (made from a daily entry, removed with it)
+    adjust    a correction at the centre or Head Office; may be negative
+    """
+    OPENING, STOCK_IN, ISSUE, CONSUMED, ADJUST = "opening", "stock_in", "issue", "consumed", "adjust"
+    KINDS = [(OPENING, "Opening balance"), (STOCK_IN, "Stock in"), (ISSUE, "Issued to centre"),
+             (CONSUMED, "Used"), (ADJUST, "Adjustment")]
+    item = models.ForeignKey(StockItem, on_delete=models.PROTECT, related_name="moves")
+    kind = models.CharField(max_length=10, choices=KINDS)
+    qty = models.DecimalField(max_digits=12, decimal_places=2)
+    centre = models.ForeignKey(Centre, null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+                               help_text="The centre side of the move; empty means Head Office.")
+    date = models.DateField()
+    notes = models.CharField(max_length=250, blank=True)
+    entry = models.ForeignKey(ConsumptionEntry, null=True, blank=True, on_delete=models.CASCADE, related_name="moves")
+    created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-date", "-created_at", "-pk"]
+        indexes = [models.Index(fields=["item", "kind"])]

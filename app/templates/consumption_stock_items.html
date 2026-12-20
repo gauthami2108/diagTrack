@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}Stock items{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Stock items</h1><p class="sub">The contrast agents and films that are counted. Tie an item to a row of the daily form under Daily consumption setup so entries use it up automatically.</p></div><div class="head-actions"><a class="btn" href="{% url 'stock_overview' %}">Stock</a></div></div>
+<div class="table-wrap"><table class="table"><thead><tr><th>Item</th><th>Unit</th><th>Category</th><th>Reorder level</th><th>Active</th><th></th></tr></thead><tbody>
+{% for i in items %}<tr>
+  <td><input form="item-{{ i.pk }}" name="name" value="{{ i.name }}" maxlength="80" aria-label="Name"></td><td><input form="item-{{ i.pk }}" name="unit" value="{{ i.unit }}" maxlength="15" size="6" aria-label="Unit"></td>
+  <td><input form="item-{{ i.pk }}" name="category" value="{{ i.category }}" maxlength="40" aria-label="Category"></td><td><input form="item-{{ i.pk }}" name="reorder_level" value="{{ i.reorder_level|default_if_none:'' }}" size="8" aria-label="Reorder level"></td>
+  <td><input form="item-{{ i.pk }}" type="checkbox" name="active" {% if i.active %}checked{% endif %} aria-label="Active"></td>
+  <td><form id="item-{{ i.pk }}" method="post">{% csrf_token %}<input type="hidden" name="do" value="edit"><input type="hidden" name="id" value="{{ i.pk }}"><button class="btn btn-s" type="submit">Save</button></form></td></tr>{% endfor %}
+</tbody></table></div>
+<h2>Add an item</h2>
+<form class="form-card" method="post">{% csrf_token %}<input type="hidden" name="do" value="add">
+  <div class="field-row"><label class="field"><span>Name</span><input name="name" maxlength="80" required></label><label class="field"><span>Unit</span><input name="unit" maxlength="15" value="ml"></label></div>
+  <div class="field-row"><label class="field"><span>Category</span><input name="category" maxlength="40" placeholder="Contrast Agent, Film"></label><label class="field"><span>Reorder level (optional)</span><input name="reorder_level" inputmode="decimal"></label></div>
+  <div class="form-foot"><button class="btn btn-primary" type="submit">Add item</button></div></form>
+{% endblock %}

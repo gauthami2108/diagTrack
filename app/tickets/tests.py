@@ -5032,3 +5032,193 @@ class ConsumptionTests(Base):
         self.client.force_login(self.boss)
         self.assertEqual(self.client.get(reverse("consumption_setup")).status_code, 200)
         self.assertContains(self.client.get(reverse("masters_hub") + "?tab=users"), "Daily consumption permissions")
+
+
+class StockTests(Base):
+    """Daily consumption part 2: ledger, issue, automatic deduction with reversal, warnings, who sees what."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from .models import ConsumptionRow, StockItem, StockMove
+        cls.gen = Centre.objects.get(name="KLE General Hospital")
+        cls.can = Centre.objects.get(name="KLE Cancer Hospital")
+        mk = lambda u, perms="", **kw: User.objects.create_user(
+            u, password="Demo@12345", role=User.REQUESTER, first_name=u.title(), consumption_access=perms, **kw)
+        cls.stocker = mk("stocker", "stock_manage")
+        cls.seer = mk("seer", "stock_view")
+        cls.entrant = mk("entrant", "enter")
+        cls.entrant.centres.set([cls.gen])
+        cls.fixer = mk("fixer2", "enter,correct")
+        cls.nobody = mk("nobody")
+        cls.item = StockItem.objects.get(name="Mannitol")
+        cls.film = StockItem.objects.get(name='8X10"')
+        R = ConsumptionRow.objects
+        cls.row = R.get(name="Mannitol")
+        cls.ct = ConsumptionModality.objects.get(name="CT Scan")
+        cls.xray = ConsumptionModality.objects.get(name="X-Ray")
+        cls.Move = StockMove
+
+    def move(self, user, form, **data):
+        self.client.force_login(user)
+        base = {"date": timezone.localdate().isoformat()}
+        base.update(data)
+        return self.client.post(reverse("stock_move", args=[form]), base)
+
+    def bal(self, item, centre=None):
+        from . import stock
+        return stock.balances().get((item.pk, centre.pk if centre else None), Decimal(0))
+
+    def entry(self, user, mannitol_ct="100", mannitol_x="", **extra):
+        self.client.force_login(user)
+        data = {"centre": self.gen.pk, "date": timezone.localdate().isoformat(),
+                f"v_{self.row.pk}_{self.ct.pk}": mannitol_ct, f"v_{self.row.pk}_{self.xray.pk}": mannitol_x}
+        data.update(extra)
+        return self.client.post(reverse("consumption_entry"), data, follow=True)
+
+    def stock_up(self, ho="5000", to_gen="2000"):
+        self.move(self.stocker, "in", item=self.item.pk, qty=ho)
+        self.move(self.stocker, "issue", item=self.item.pk, qty=to_gen, centre=self.gen.pk)
+
+    # --- seeds ---
+    def test_items_and_row_links_are_seeded(self):
+        from .models import StockItem
+        self.assertEqual(StockItem.objects.count(), 10)
+        self.assertEqual(self.row.stock_item, self.item)
+        from .models import ConsumptionRow
+        self.assertFalse(ConsumptionRow.objects.get(name="Total Cases").stock_item)
+
+    # --- ledger ---
+    def test_receive_and_issue_move_stock_between_head_office_and_centre(self):
+        self.stock_up()
+        self.assertEqual(self.bal(self.item), 3000)
+        self.assertEqual(self.bal(self.item, self.gen), 2000)
+        self.assertEqual(self.bal(self.item, self.can), 0)
+
+    def test_opening_balance_and_correction(self):
+        self.move(self.stocker, "opening", item=self.item.pk, qty="800", centre="ho")
+        self.move(self.stocker, "opening", item=self.item.pk, qty="300", centre=self.can.pk)
+        self.assertEqual((self.bal(self.item), self.bal(self.item, self.can)), (800, 300))
+        resp = self.move(self.stocker, "adjust", item=self.item.pk, qty="-50", centre=self.can.pk)
+        self.assertEqual(resp.status_code, 200)                                  # reason is required
+        self.move(self.stocker, "adjust", item=self.item.pk, qty="-50", centre=self.can.pk, notes="Spilt")
+        self.assertEqual(self.bal(self.item, self.can), 250)
+
+    def test_bad_quantities_dates_and_places_are_refused(self):
+        from .models import StockMove
+        for data in ({"qty": "0"}, {"qty": "-5"}, {"qty": "abc"}, {"qty": "99999999999"},
+                     {"qty": "5", "date": (timezone.localdate() + timedelta(days=2)).isoformat()}):
+            self.move(self.stocker, "in", item=self.item.pk, **data)
+        self.move(self.stocker, "issue", item=self.item.pk, qty="5")             # no centre chosen
+        self.assertFalse(StockMove.objects.exists())
+
+    def test_issue_beyond_head_office_stock_warns_but_saves(self):
+        self.client.force_login(self.stocker)
+        resp = self.client.post(reverse("stock_move", args=["issue"]), {
+            "item": self.item.pk, "qty": "10", "centre": self.gen.pk, "date": timezone.localdate().isoformat()},
+            follow=True)
+        self.assertEqual(self.bal(self.item), -10)
+        self.assertTrue(any("Head Office is now" in str(m) for m in resp.context["messages"]))
+
+    # --- daily entries use stock ---
+    def test_daily_entry_deducts_the_total_of_all_columns(self):
+        self.stock_up()
+        self.entry(self.entrant, mannitol_ct="100", mannitol_x="20.5")
+        self.assertEqual(self.bal(self.item, self.gen), Decimal("1879.50"))
+        self.assertEqual(self.bal(self.item), 3000)
+
+    def test_correcting_an_entry_does_not_deduct_twice(self):
+        self.stock_up()
+        self.entry(self.entrant, mannitol_ct="100")
+        self.entry(self.fixer, mannitol_ct="300")                                 # corrector edits the locked entry
+        self.assertEqual(self.bal(self.item, self.gen), 1700)
+        self.assertEqual(self.Move.objects.filter(kind="consumed").count(), 1)
+
+    def test_deleting_an_entry_puts_the_stock_back(self):
+        self.stock_up()
+        self.entry(self.entrant, mannitol_ct="250")
+        e = ConsumptionEntry.objects.get()
+        self.client.force_login(self.fixer)
+        self.client.post(reverse("consumption_delete", args=[e.pk]))
+        self.assertEqual(self.bal(self.item, self.gen), 2000)
+
+    def test_entry_with_no_stock_saves_with_a_warning(self):
+        resp = self.entry(self.entrant, mannitol_ct="100")
+        self.assertEqual(ConsumptionEntry.objects.count(), 1)
+        self.assertEqual(self.bal(self.item, self.gen), -100)
+        self.assertTrue(any("Mannitol at KLE General Hospital is now" in str(m) for m in resp.context["messages"]))
+
+    def test_reorder_level_warning(self):
+        self.item.reorder_level = Decimal("500")
+        self.item.save()
+        self.stock_up(ho="5000", to_gen="550")
+        resp = self.entry(self.entrant, mannitol_ct="100")
+        self.assertTrue(any("is low" in str(m) for m in resp.context["messages"]))
+
+    def test_items_without_a_stock_item_are_not_deducted(self):
+        from .models import ConsumptionRow
+        total = ConsumptionRow.objects.get(name="Total Cases")
+        self.entry(self.entrant, mannitol_ct="", **{f"v_{total.pk}_{self.xray.pk}": "9"})
+        self.assertFalse(self.Move.objects.exists())
+
+    # --- who sees what ---
+    def test_centre_users_see_only_their_own_centres_stock(self):
+        self.stock_up()
+        self.client.force_login(self.entrant)
+        resp = self.client.get(reverse("stock_overview"))
+        self.assertEqual([c["label"] for c in resp.context["cols"]], ["KLE General Hospital"])
+        self.assertFalse(resp.context["has_ho"])
+        self.assertEqual(self.client.get(reverse("stock_move", args=["in"])).status_code, 403)
+        hist = self.client.get(reverse("stock_history"))
+        self.assertEqual({m.kind for m in hist.context["page"].object_list}, {"issue"})
+
+    def test_stock_viewers_see_everything_but_cannot_change_it(self):
+        self.stock_up()
+        self.client.force_login(self.seer)
+        resp = self.client.get(reverse("stock_overview"))
+        self.assertEqual(len(resp.context["cols"]), 4)                             # Head Office + 3 centres
+        self.assertEqual(self.client.get(reverse("stock_move", args=["in"])).status_code, 403)
+        self.assertEqual(self.client.get(reverse("stock_items")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("consumption_home")).status_code, 302)   # stock only: goes to stock
+
+    def test_people_without_stock_or_entry_permission_are_refused(self):
+        self.client.force_login(self.nobody)
+        self.assertEqual(self.client.get(reverse("stock_overview")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("stock_history")).status_code, 403)
+
+    # --- items and setup ---
+    def test_items_can_be_added_and_changed(self):
+        from .models import StockItem
+        self.client.force_login(self.stocker)
+        self.client.post(reverse("stock_items"), {"do": "add", "name": "Iohexol", "unit": "ml", "category": "Contrast Agent",
+                                                  "reorder_level": "200"})
+        it = StockItem.objects.get(name="Iohexol")
+        self.assertEqual(it.reorder_level, 200)
+        self.client.post(reverse("stock_items"), {"do": "edit", "id": it.pk, "name": "Iohexol 350", "unit": "ml",
+                                                  "category": "Contrast Agent", "reorder_level": ""})
+        it.refresh_from_db()
+        self.assertEqual((it.name, it.reorder_level, it.active), ("Iohexol 350", None, False))
+
+    def test_admin_can_tie_a_form_row_to_a_stock_item(self):
+        from .models import ConsumptionRow
+        admin = User.objects.create_user("stockadmin", password="Demo@12345", role=User.ADMIN, is_staff=True,
+                                         is_superuser=True)
+        self.client.force_login(admin)
+        sec = self.row.section
+        data = {"do": "section", "id": sec.pk, "unit": "ml"}
+        for r in sec.rows.all():
+            data[f"active_{r.pk}"] = data[f"counts_{r.pk}"] = "on"
+            data[f"item_{r.pk}"] = ""
+        data[f"item_{self.row.pk}"] = self.film.pk
+        self.client.post(reverse("consumption_setup"), data)
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.stock_item, self.film)
+        self.assertEqual(ConsumptionRow.objects.get(name="Vivehexol 350mg").stock_item, None)
+
+    def test_stock_pages_render(self):
+        self.stock_up()
+        self.entry(self.entrant, mannitol_ct="10")
+        self.client.force_login(self.stocker)
+        for url in (reverse("stock_overview"), reverse("stock_history"), reverse("stock_items"),
+                    *[reverse("stock_move", args=[f]) for f in ("in", "issue", "opening", "adjust")]):
+            self.assertEqual(self.client.get(url).status_code, 200, url)

@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}{{ cfg.title }}{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>{{ cfg.title }}</h1>
+  <p class="sub">{% if form == "in" %}Stock arrives at Head Office first. Issue it to centres afterwards.{% elif form == "issue" %}Moves stock from Head Office to the centre's balance.{% elif form == "opening" %}The balance you start with at Head Office or a centre. Enter it once per item and place.{% else %}Use a negative number to take stock off, for example after a count. A reason is required and is kept in the activity log.{% endif %}</p></div></div>
+{% if errors %}<div class="callout callout-bad" role="alert">{% icon 'circle-alert' %}<div><ul>{% for x in errors %}<li>{{ x }}</li>{% endfor %}</ul></div></div>{% endif %}
+<form class="form-card" method="post" novalidate>{% csrf_token %}
+  <label class="field"><span>Item</span><select name="item" required><option value="">Choose the item</option>{% for i in items %}<option value="{{ i.pk }}" {% if v.item == i.pk|stringformat:"s" %}selected{% endif %}>{{ i.name }} ({{ i.unit }})</option>{% endfor %}</select></label>
+  {% if cfg.needs_centre %}<label class="field"><span>{% if cfg.ho_ok %}Where{% else %}Centre{% endif %}</span><select name="centre" required>
+    <option value="">Choose</option>{% if cfg.ho_ok %}<option value="ho" {% if v.centre == "ho" %}selected{% endif %}>Head Office</option>{% endif %}
+    {% for c in centres %}<option value="{{ c.pk }}" {% if v.centre == c.pk|stringformat:"s" %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></label>{% endif %}
+  <div class="field-row">
+    <label class="field"><span>Quantity</span><input name="qty" inputmode="decimal" value="{{ v.qty }}" required autocomplete="off"></label>
+    <label class="field"><span>Date</span><input type="date" name="date" value="{{ v.date|default:today|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required></label></div>
+  <label class="field"><span>{{ cfg.note }}</span><input name="notes" maxlength="250" value="{{ v.notes }}" {% if cfg.note_required %}required{% endif %}></label>
+  <div class="form-foot"><a class="btn" href="{% url 'stock_overview' %}">Cancel</a><button class="btn btn-primary" type="submit">Save</button></div>
+</form>
+{% endblock %}

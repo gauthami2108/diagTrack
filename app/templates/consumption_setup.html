@@ -32,14 +32,15 @@
     <label class="field"><span>Unit shown after the numbers (for example ml or sheets)</span><input name="unit" maxlength="10" value="{{ sec.unit }}"></label>
     <p class="sub">Columns offered in this section</p>
     <div class="check-grid">{% for m in mods %}<label class="check-pill"><input type="checkbox" name="modalities" value="{{ m.pk }}" {% if m.pk in sec.mod_ids %}checked{% endif %}><span>{{ m.name }}</span></label>{% endfor %}</div>
-    <div class="table-wrap"><table class="table"><thead><tr><th>Row</th><th>Shown</th><th>In the total</th><th>Part of the first total row</th></tr></thead><tbody>
-      {% for r in sec.rows.all %}<tr><td>{{ r.name }}</td><td><input type="checkbox" name="active_{{ r.pk }}" {% if r.active %}checked{% endif %}></td><td><input type="checkbox" name="counts_{{ r.pk }}" {% if r.counts %}checked{% endif %}></td><td><input type="checkbox" name="part_{{ r.pk }}" {% if r.part_of_total %}checked{% endif %}></td></tr>{% endfor %}
+    <div class="table-wrap"><table class="table"><thead><tr><th>Row</th><th>Shown</th><th>In the total</th><th>Part of the first total row</th><th>Stock item used up</th></tr></thead><tbody>
+      {% for r in sec.rows.all %}<tr><td>{{ r.name }}</td><td><input type="checkbox" name="active_{{ r.pk }}" {% if r.active %}checked{% endif %}></td><td><input type="checkbox" name="counts_{{ r.pk }}" {% if r.counts %}checked{% endif %}></td><td><input type="checkbox" name="part_{{ r.pk }}" {% if r.part_of_total %}checked{% endif %}></td>
+        <td><select name="item_{{ r.pk }}" aria-label="Stock item for {{ r.name }}"><option value="">None</option>{% for i in stock_items %}<option value="{{ i.pk }}" {% if r.stock_item_id == i.pk %}selected{% endif %}>{{ i.name }}</option>{% endfor %}</select></td></tr>{% endfor %}
     </tbody></table></div>
     <p class="sub">"Part of the first total row" stops, for example, Body cases from being larger than Total cases.</p>
     <p><button class="btn btn-primary" type="submit">Save {{ sec.title }}</button></p>
   </form>
   <form method="post" class="field-with-btn">{% csrf_token %}<input type="hidden" name="do" value="add_row"><input type="hidden" name="id" value="{{ sec.pk }}">
-    <input name="name" maxlength="80" placeholder="New row in {{ sec.title }}" aria-label="New row"><label class="check-pill"><input type="checkbox" name="counts" checked><span>In the total</span></label><label class="check-pill"><input type="checkbox" name="part"><span>Part of total</span></label><button class="btn btn-s" type="submit">Add row</button></form>
+    <input name="name" maxlength="80" placeholder="New row in {{ sec.title }}" aria-label="New row"><label class="check-pill"><input type="checkbox" name="counts" checked><span>In the total</span></label><label class="check-pill"><input type="checkbox" name="part"><span>Part of total</span></label><select name="item" aria-label="Stock item"><option value="">No stock item</option>{% for i in stock_items %}<option value="{{ i.pk }}">{{ i.name }}</option>{% endfor %}</select><button class="btn btn-s" type="submit">Add row</button></form>
 </details>
 {% endfor %}
 </div>

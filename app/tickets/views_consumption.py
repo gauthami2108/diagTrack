@@ -27,8 +27,9 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from . import stock
 from .models import (Centre, ConsumptionCentre, ConsumptionEntry, ConsumptionLog, ConsumptionModality,
-                     ConsumptionRow, ConsumptionSection, ConsumptionValue, User)
+                     ConsumptionRow, ConsumptionSection, ConsumptionValue, StockItem, User)
 from .views import admin_only, role_required
 
 MAX_CELL = Decimal("100000")  # no single figure on the form is larger than this; bigger is a typing slip
@@ -38,7 +39,7 @@ def _any(*perms):
     return role_required(lambda u: any(u.can_consumption(p) for p in perms))
 
 
-member = _any("enter", "reports", "correct")
+member = _any("enter", "reports", "correct", "stock_view", "stock_manage")
 reporter = _any("reports")
 exporter = _any("export")
 corrector = _any("correct")
@@ -120,6 +121,9 @@ def _date(text, default=None):
 # --------------------------------------------------------------------------
 @member
 def consumption_home(request):
+    perms = request.user.consumption_perms
+    if not perms & {"enter", "reports", "correct"}:
+        return redirect("stock_overview")
     centres = list(_visible_centres(request.user))
     today = timezone.localdate()
     ids = [c.centre_id for c in centres]
@@ -131,6 +135,8 @@ def consumption_home(request):
         "status": status, "today": today, "recent": recent, "n_centres": len(centres),
         "n_done": len(todays), "n_pending": len(centres) - len(todays),
         "can_enter": request.user.can_consumption("enter") or request.user.can_consumption("correct"),
+        "stock_alerts": (stock.alert_count({None} | set(ids)) if perms & {"stock_view", "stock_manage"} else None),
+        "can_stock": bool(perms & {"stock_view", "stock_manage", "enter"}),
     })
 
 
@@ -243,10 +249,13 @@ def consumption_entry(request):
                         ConsumptionValue(entry=entry, row_id=r, modality_id=m, value=v)
                         for (r, m), v in parsed.items()])
                     _log(user, action, entry, f"{len(parsed)} figures")
+                    touched = stock.take_stock(entry, user)
             except IntegrityError:
                 messages.error(request, "An entry for this centre and date was saved a moment ago. Open it again.")
                 return redirect("consumption_list")
             messages.success(request, f"{cc.centre.name}, {day:%d %b %Y}: entry saved and locked.")
+            for w in stock.warnings_for(cc.centre, touched):
+                messages.warning(request, w)
             return redirect("consumption_detail", entry.pk)
     return render(request, "consumption_entry.html", {
         "centres": allowed, "cc": cc, "day": day, "today": today, "existing": existing,
@@ -326,7 +335,7 @@ def consumption_lock(request, pk):
 @require_POST
 def consumption_delete(request, pk):
     entry = _get_entry(request.user, pk)
-    _log(request.user, "Deleted", entry, "The entry and its figures were removed")
+    _log(request.user, "Deleted", entry, "The entry and its figures were removed; the stock it used is back")
     label = f"{entry.centre.name}, {entry.date:%d %b %Y}"
     entry.delete()
     messages.success(request, f"Entry for {label} deleted.")
@@ -509,6 +518,7 @@ def consumption_setup(request):
                 r.active = p.get(f"active_{r.pk}") == "on"
                 r.counts = p.get(f"counts_{r.pk}") == "on"
                 r.part_of_total = p.get(f"part_{r.pk}") == "on"
+                r.stock_item = StockItem.objects.filter(pk=p.get(f"item_{r.pk}") or 0).first()
                 r.save()
             _log(request.user, "Setup", text=f"Section saved: {sec.title}", label="Setup")
             messages.success(request, f"{sec.title} saved.")
@@ -520,7 +530,8 @@ def consumption_setup(request):
                 row, made = ConsumptionRow.objects.get_or_create(
                     section=sec, name=name,
                     defaults={"order": sec.rows.count() + 1, "counts": p.get("counts") == "on",
-                              "part_of_total": p.get("part") == "on"})
+                              "part_of_total": p.get("part") == "on",
+                              "stock_item": StockItem.objects.filter(pk=p.get("item") or 0).first()})
                 if made:
                     for cc in ConsumptionCentre.objects.all():
                         cc.rows.add(row)
@@ -540,4 +551,5 @@ def consumption_setup(request):
         sec.mod_ids = {m.pk for m in sec.modalities.all()}
     free = Centre.objects.filter(active=True).exclude(consumption__isnull=False)
     return render(request, "consumption_setup.html", {
-        "sections": sections, "mods": mods, "ccs": ccs, "free_centres": free})
+        "sections": sections, "mods": mods, "ccs": ccs, "free_centres": free,
+        "stock_items": StockItem.objects.filter(active=True)})

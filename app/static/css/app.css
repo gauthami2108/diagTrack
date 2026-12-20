@@ -1280,3 +1280,4 @@ tr.total-row td { border-top: 2px solid var(--line); background: var(--surface-2
 .cons-setup summary { cursor: pointer; font-weight: 600; }
 .cons-chip-ok { color: #1f7a52; font-weight: 600; } .cons-chip-bad { color: #c0392b; font-weight: 600; }
 @media print { .cons-noprint { display: none !important; } }
+.cons-neg { color: #c0392b; font-weight: 700; } .cons-low { color: #b9770e; font-weight: 700; }
