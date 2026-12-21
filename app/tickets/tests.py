@@ -5545,3 +5545,14 @@ class LetterTests(Base):
                     reverse("letter_new", args=[self.emp.pk, "confirmation"]),
                     reverse("letter_new", args=[self.emp.pk, "appointment"]), reverse("employee_list")):
             self.assertEqual(self.client.get(url).status_code, 200, url)
+
+
+class FileSizeDisplayTests(TestCase):
+    """The attachment boxes must show small files in KB, not 0.0 MB."""
+
+    def test_file_chooser_formats_sizes_in_kb_and_mb(self):
+        js = (settings.BASE_DIR / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("const fileSize = ", js)
+        self.assertIn('" KB"', js)
+        self.assertIn('fileSize(f.size)', js)
+        self.assertNotIn('(f.size / 1048576).toFixed(1) + " MB)"', js)      # the old always-in-MB line

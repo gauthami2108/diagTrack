@@ -342,6 +342,7 @@
   });
 
   /* ---------- attachments: list chosen files, preview photos, drag and drop ---------- */
+  const fileSize = n => n < 1024 ? n + " B" : n < 1047552 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB";
   $$("[data-drop]").forEach(zone => {
     const input = $("input[type=file]", zone);
     if (!input) return;
@@ -353,7 +354,7 @@
       Array.from(input.files).forEach(f => {
         const li = document.createElement("li");
         if (f.type.startsWith("image/")) { const img = new Image(); img.src = URL.createObjectURL(f); img.alt = ""; li.appendChild(img); }
-        li.appendChild(document.createTextNode(f.name + " (" + (f.size / 1048576).toFixed(1) + " MB)"));
+        li.appendChild(document.createTextNode(f.name + " (" + fileSize(f.size) + ")"));
         list.appendChild(li);
       });
     };
