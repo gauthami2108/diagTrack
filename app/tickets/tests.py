@@ -5556,3 +5556,69 @@ class FileSizeDisplayTests(TestCase):
         self.assertIn('" KB"', js)
         self.assertIn('fileSize(f.size)', js)
         self.assertNotIn('(f.size / 1048576).toFixed(1) + " MB)"', js)      # the old always-in-MB line
+
+
+class CsrfFailureTests(TestCase):
+    """A refused form (stale or doubled token) gives a calm page or carries on, never a bare 'Forbidden'."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user("csrfuser", password="Demo@12345", role=User.REQUESTER)
+
+    def strict(self):
+        from django.test import Client
+        return Client(enforce_csrf_checks=True)
+
+    def token(self, page):
+        import re
+        return re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', page.content.decode()).group(1)
+
+    def test_stale_token_on_the_sign_in_form_goes_back_to_sign_in_with_a_note(self):
+        c = self.strict()
+        c.get(reverse("login"))
+        resp = c.post(reverse("login"), {"username": "csrfuser", "password": "Demo@12345",
+                                         "csrfmiddlewaretoken": "old-or-wrong"})
+        self.assertRedirects(resp, reverse("login") + "?expired=1", fetch_redirect_response=False)
+        self.assertContains(c.get(reverse("login") + "?expired=1"), "That page had expired")
+
+    def test_pressing_sign_in_twice_ends_up_on_home_not_forbidden(self):
+        c = self.strict()
+        token = self.token(c.get(reverse("login")))
+        data = {"username": "csrfuser", "password": "Demo@12345", "csrfmiddlewaretoken": token}
+        first = c.post(reverse("login"), data)
+        self.assertEqual(first.status_code, 302)
+        second = c.post(reverse("login"), data)                 # the old token, after sign-in changed it
+        self.assertEqual(second.status_code, 302)
+        self.assertEqual(second["Location"], reverse("home"))
+
+    def test_second_press_never_redirects_to_another_site(self):
+        c = self.strict()
+        token = self.token(c.get(reverse("login")))
+        data = {"username": "csrfuser", "password": "Demo@12345", "csrfmiddlewaretoken": token,
+                "next": "https://evil.example/steal"}
+        c.post(reverse("login"), dict(data, next=""))
+        second = c.post(reverse("login"), data)
+        self.assertEqual(second["Location"], reverse("home"))
+
+    def test_other_forms_get_a_plain_expired_page_and_the_reason_is_logged(self):
+        c = self.strict()
+        c.force_login(self.user)
+        with self.assertLogs("diagtrack.csrf", level="WARNING") as logs:
+            resp = c.post(reverse("consumption_entry"), {"centre": 1})
+        self.assertEqual(resp.status_code, 403)
+        self.assertContains(resp, "This page expired", status_code=403)
+        self.assertContains(resp, "Nothing was saved", status_code=403)
+        self.assertNotContains(resp, "DEBUG=True", status_code=403)
+        self.assertIn("CSRF check failed", logs.output[0])
+
+    def test_pages_and_scripts_guard_against_a_second_press_and_stale_copies(self):
+        base = settings.BASE_DIR
+        login = (base / "templates" / "registration" / "login.html").read_text(encoding="utf-8")
+        self.assertIn("One press of Sign in is enough", login)
+        js = (base / "static" / "js" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("f.dataset.sent", js)
+        sw = (base / "static" / "sw.js").read_text(encoding="utf-8")
+        self.assertIn("diagtrack-shell-v2", sw)
+        self.assertNotIn("caches.match('/')", sw)
+        precache = sw.split("PRECACHE_URLS = [")[1].split("];")[0]
+        self.assertNotIn("'/',", precache)

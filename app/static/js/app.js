@@ -341,6 +341,15 @@
     if (e.key === "m" && $("[data-composer]")) { e.preventDefault(); openComposer(); }
   });
 
+  /* ---------- a form is sent once: a quick second press is ignored (no double tickets, no stale-token errors) ---------- */
+  document.addEventListener("submit", e => {
+    const f = e.target;
+    if (e.defaultPrevented || !(f instanceof HTMLFormElement) || (f.method || "").toLowerCase() !== "post") return;
+    if (f.dataset.sent) { e.preventDefault(); return; }
+    f.dataset.sent = "1";
+    setTimeout(() => { delete f.dataset.sent; }, 8000);
+  });
+
   /* ---------- attachments: list chosen files, preview photos, drag and drop ---------- */
   const fileSize = n => n < 1024 ? n + " B" : n < 1047552 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB";
   $$("[data-drop]").forEach(zone => {

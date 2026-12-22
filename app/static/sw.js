@@ -1,7 +1,6 @@
 // DiagTrack Service Worker
-const CACHE_NAME = 'diagtrack-shell-v1';
+const CACHE_NAME = 'diagtrack-shell-v2';
 const PRECACHE_URLS = [
-  '/',
   '/static/css/app.css',
   '/static/js/app.js',
   '/static/icons.svg',
@@ -59,14 +58,16 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // For page navigations: network-first, fallback to cached home page
+  // Page navigations always go to the network. A saved copy of a page could be an old sign-in form whose security
+  // token no longer matches, which then fails with "CSRF verification failed". Offline, say so plainly instead.
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req).catch(() => {
-        return caches.match(req).then((cached) => {
-          return cached || caches.match('/');
-        });
-      })
+      fetch(req).catch(() => new Response(
+        '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
+        '<title>Offline</title><body style="font-family:sans-serif;max-width:32rem;margin:15vh auto;padding:0 1rem">' +
+        '<h1>No connection</h1><p>DiagTrack cannot be reached right now. Check your network and try again.</p>' +
+        '<p><a href="/">Try again</a></p></body>',
+        { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }))
     );
   }
 });

@@ -1,0 +1,8 @@
+{% extends "registration/auth_base.html" %}
+{% block title %}Page expired{% endblock %}
+{% block card %}
+<h1>This page expired</h1>
+<p>It was open for too long, or it was opened in another tab or window, so DiagTrack could not be sure the request came from you. <b>Nothing was saved or changed.</b></p>
+<p>Go back, reload the page, and try again.</p>
+<p>{% if signed_in %}<a class="btn btn-primary btn-block" href="{% url 'home' %}">Go to Home</a>{% else %}<a class="btn btn-primary btn-block" href="{% url 'login' %}">Sign in</a>{% endif %}</p>
+{% endblock %}
