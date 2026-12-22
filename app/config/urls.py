@@ -41,6 +41,7 @@ urlpatterns = [
     path("employees/new/", views_employees.employee_new, name="employee_new"),
     path("employees/export.xlsx", views_employees.employee_export, name="employee_export"),
     path("employees/lists/", views_employees.employee_options, name="employee_options"),
+    path("employees/probation/", views_employees.employee_probation_settings, name="employee_probation_settings"),
     path("employees/import/", views_employees.employee_import, name="employee_import"),
     path("employees/import/template.xlsx", views_employees.employee_import_template, name="employee_import_template"),
     path("employees/files/<int:pk>/", views_employees.employee_doc, name="employee_doc"),

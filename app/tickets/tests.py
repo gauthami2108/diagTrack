@@ -5622,3 +5622,218 @@ class CsrfFailureTests(TestCase):
         self.assertNotIn("caches.match('/')", sw)
         precache = sw.split("PRECACHE_URLS = [")[1].split("];")[0]
         self.assertNotIn("'/',", precache)
+
+
+class ProbationTests(Base):
+    """Probation: overdue flags, reminders without repeats, the optional automatic switch, the confirmation letter."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from .models import Employee, EmployeeOption, EmployeeSettings, LetterSetup
+        mk = lambda u, **kw: User.objects.create_user(u, password="Demo@12345", role=kw.pop("role", User.REQUESTER),
+                                                      first_name=u.title(), **kw)
+        cls.hr = mk("phr", employee_access="manage")
+        cls.viewer = mk("pview", employee_access="view")
+        cls.boss = mk("pboss", role=User.MANAGEMENT, employee_access="view")
+        cls.admin = mk("padmin", role=User.ADMIN, is_staff=True, is_superuser=True)
+        o = EmployeeOption.objects
+        cls.dept, _ = o.get_or_create(kind="department", name="Accounts")
+        cls.pos, _ = o.get_or_create(kind="position", name="Accountant")
+        cls.prob = o.get(kind="status", name="Probation")
+        cls.conf = o.get(kind="status", name="Confirmed")
+        cls.ftype = o.get(kind="type", name="Full-time")
+        cls.today = date(2026, 12, 22)
+        cls.Employee = Employee
+        s = LetterSetup.get()
+        s.signatory_name, s.signatory_designation = "Dr. A. Kumar", "Managing Director"
+        s.save()
+
+    def person(self, first="Lakshmi", end=None, regularize=None, status=None, active=True, **kw):
+        n = self.Employee.objects.count() + 1
+        return self.Employee.objects.create(
+            employee_id=self.Employee.next_id(self.kkp), first_name=first, last_name="Rao", gender="Female",
+            department=self.dept, position=self.pos, date_hired=date(2026, 12, 1), status=status or self.prob,
+            employee_type=self.ftype, work_location=self.kkp, aadhaar=f"1234567890{n:02d}", active=active,
+            probation_end=end, regularization_date=regularize, **kw)
+
+    def checks(self, today=None):
+        from . import employee_probation
+        return employee_probation.probation_checks(today or self.today)
+
+    def count(self, user):
+        return Notification.objects.filter(user=user, title__startswith="Probation").count()
+
+    # --- flags ---
+    def test_days_left_and_overdue(self):
+        with mock.patch("django.utils.timezone.localdate", return_value=self.today):
+            soon = self.person(end=self.today + timedelta(days=3))
+            late = self.person("Late", end=self.today - timedelta(days=3))
+            confirmed = self.person("Done", end=self.today - timedelta(days=3), status=self.conf)
+            gone = self.person("Gone", end=self.today - timedelta(days=3), active=False)
+            self.assertEqual((soon.probation_days_left, soon.probation_overdue), (3, False))
+            self.assertEqual((late.probation_days_left, late.probation_overdue), (-3, True))
+            self.assertIsNone(confirmed.probation_days_left)
+            self.assertIsNone(gone.probation_days_left)
+
+    def test_overdue_filter_and_marker_are_for_people_who_see_everything(self):
+        late = self.person("Late", end=date.today() - timedelta(days=3))
+        self.person("Fine", end=date.today() + timedelta(days=30))
+        self.client.force_login(self.hr)
+        page = self.client.get(reverse("employee_list") + "?show=probation")
+        self.assertEqual([e.first_name for e in page.context["page"].object_list], ["Late"])
+        self.assertContains(page, "Probation overdue")
+        self.client.force_login(self.viewer)
+        page = self.client.get(reverse("employee_list") + "?show=probation")
+        self.assertEqual(len(page.context["page"].object_list), 2)             # filter not offered: shows active
+        self.assertNotContains(page, "Probation overdue")
+        self.assertNotIn("probation", [v for v, _ in page.context["shows"]])
+
+    def test_detail_banner_is_for_managers_only(self):
+        late = self.person("Late", end=date.today() - timedelta(days=3))
+        url = reverse("employee_detail", args=[late.pk])
+        self.client.force_login(self.hr)
+        self.assertContains(self.client.get(url), "Probation ended 3 days ago")
+        for user in (self.boss, self.viewer):
+            self.client.force_login(user)
+            self.assertNotContains(self.client.get(url), "Probation ended")
+
+    # --- reminders ---
+    def test_reminders_go_once_before_and_once_after_and_not_to_everyone(self):
+        e = self.person(end=self.today + timedelta(days=5))
+        self.assertEqual(self.checks(), (1, 0))
+        self.assertEqual((self.count(self.hr), self.count(self.admin), self.count(self.viewer), self.count(self.boss)), (1, 1, 0, 0))
+        self.assertEqual(self.checks(), (0, 0))                                  # same day again: nothing
+        self.assertEqual(self.checks(self.today + timedelta(days=3)), (0, 0))    # still inside the window: nothing
+        self.assertEqual(self.checks(self.today + timedelta(days=6)), (1, 0))    # ended yesterday: overdue note
+        self.assertEqual(self.checks(self.today + timedelta(days=9)), (0, 0))
+        text = " | ".join(Notification.objects.filter(user=self.hr).values_list("title", flat=True))
+        self.assertIn("ends in 5 days", text)
+        self.assertIn("ended yesterday", text)
+
+    def test_changing_the_end_date_starts_the_reminders_again(self):
+        e = self.person(end=self.today + timedelta(days=2))
+        self.checks()
+        e.probation_end = self.today + timedelta(days=4)
+        e.save()
+        self.assertEqual(self.checks(), (1, 0))
+
+    def test_no_reminder_for_confirmed_inactive_far_off_or_long_over(self):
+        self.person("A", end=self.today + timedelta(days=2), status=self.conf)
+        self.person("B", end=self.today + timedelta(days=2), active=False)
+        self.person("C", end=self.today + timedelta(days=60))
+        self.person("D", end=self.today - timedelta(days=90))
+        self.person("E", end=None)
+        self.assertEqual(self.checks(), (0, 0))
+
+    def test_reminder_days_come_from_the_settings_and_secrets_stay_out(self):
+        from .models import EmployeeSettings
+        cfg = EmployeeSettings.get()
+        cfg.remind_days = 3
+        cfg.save()
+        e = self.person(end=self.today + timedelta(days=5), salary="900000.00")
+        self.assertEqual(self.checks(), (0, 0))
+        self.assertEqual(self.checks(self.today + timedelta(days=2)), (1, 0))
+        n = Notification.objects.filter(user=self.hr).latest("pk")
+        self.assertNotIn("900000", n.title + n.body)
+        self.assertNotIn("123456", n.title + n.body)
+
+    # --- automatic switch ---
+    def test_automatic_switch_is_off_until_turned_on(self):
+        e = self.person(end=self.today - timedelta(days=2), regularize=self.today - timedelta(days=1))
+        self.checks()
+        e.refresh_from_db()
+        self.assertEqual(e.status, self.prob)
+
+    def test_automatic_switch_changes_only_who_it_should_and_says_so(self):
+        from .models import EmployeeLog, EmployeeSettings
+        cfg = EmployeeSettings.get()
+        cfg.auto_enabled, cfg.auto_status = True, self.conf
+        cfg.save()
+        due = self.person("Due", end=self.today - timedelta(days=2), regularize=self.today)
+        later = self.person("Later", end=self.today + timedelta(days=10), regularize=self.today + timedelta(days=11))
+        undated = self.person("Undated", end=self.today - timedelta(days=2))
+        done = self.person("Done", end=self.today - timedelta(days=2), regularize=self.today, status=self.conf)
+        self.assertEqual(self.checks()[1], 1)
+        for e in (due, later, undated, done):
+            e.refresh_from_db()
+        self.assertEqual((due.status, later.status, undated.status), (self.conf, self.prob, self.prob))
+        self.assertTrue(EmployeeLog.objects.filter(employee=due, text__contains="automatically").exists())
+        self.assertTrue(Notification.objects.filter(user=self.hr, title__contains="is now Confirmed").exists())
+
+    # --- settings and lists ---
+    def test_settings_page_is_for_managers_and_checks_its_input(self):
+        from .models import EmployeeSettings
+        self.client.force_login(self.viewer)
+        self.assertEqual(self.client.get(reverse("employee_probation_settings")).status_code, 403)
+        self.client.force_login(self.hr)
+        self.assertEqual(self.client.get(reverse("employee_probation_settings")).status_code, 200)
+        r = self.client.post(reverse("employee_probation_settings"), {"remind_days": "0"})
+        self.assertTrue(r.context["errors"])
+        r = self.client.post(reverse("employee_probation_settings"), {"remind_days": "10", "auto_enabled": "on"})
+        self.assertTrue(r.context["errors"])                                     # on, but no status chosen
+        self.client.post(reverse("employee_probation_settings"), {
+            "remind_days": "10", "auto_enabled": "on", "auto_status": self.conf.pk})
+        cfg = EmployeeSettings.get()
+        self.assertEqual((cfg.remind_days, cfg.auto_enabled, cfg.auto_status), (10, True, self.conf))
+
+    def test_a_status_can_be_marked_as_a_probation_status(self):
+        from .models import EmployeeOption
+        self.client.force_login(self.hr)
+        self.client.post(reverse("employee_options"), {"do": "probation", "kind": "status", "id": self.conf.pk})
+        self.conf.refresh_from_db()
+        self.assertTrue(self.conf.is_probation)
+        self.client.post(reverse("employee_options"), {"do": "probation", "kind": "department",
+                                                       "id": self.dept.pk})        # only statuses have it
+        self.dept.refresh_from_db()
+        self.assertFalse(self.dept.is_probation)
+
+    # --- confirmation letter ---
+    def issue_confirmation(self, e, tick=True):
+        from .models import LetterTemplate
+        data = {"letter_date": "2026-12-22", "f_confirmation_date": "2026-12-20", "action": "issue",
+                "template": LetterTemplate.objects.get(sample_key="confirmation").pk}
+        if tick:
+            data |= {"update_record": "on", "new_status": self.conf.pk}
+        self.client.force_login(self.hr)
+        return self.client.post(reverse("letter_new", args=[e.pk, "confirmation"]), data)
+
+    def test_confirmation_letter_can_update_the_record(self):
+        from .models import EmployeeLog
+        e = self.person(end=date(2026, 12, 19))
+        resp = self.issue_confirmation(e)
+        self.assertEqual(resp.status_code, 302)
+        e.refresh_from_db()
+        self.assertEqual((e.status, e.regularization_date), (self.conf, date(2026, 12, 20)))
+        self.assertTrue(EmployeeLog.objects.filter(employee=e, text__contains="Status changed from Probation to Confirmed").exists())
+
+    def test_confirmation_letter_without_the_tick_leaves_the_record_alone(self):
+        e = self.person(end=date(2026, 12, 19))
+        self.issue_confirmation(e, tick=False)
+        e.refresh_from_db()
+        self.assertEqual((e.status, e.regularization_date), (self.prob, None))
+        self.assertTrue(e.letters.exists())
+
+    def test_the_option_is_ticked_by_default_for_someone_on_probation(self):
+        e = self.person(end=date(2026, 12, 19))
+        self.client.force_login(self.hr)
+        page = self.client.get(reverse("letter_new", args=[e.pk, "confirmation"]))
+        self.assertTrue(page.context["state"]["update_record"])
+        self.assertEqual(page.context["state"]["new_status"], str(self.conf.pk))
+
+    def test_a_ticked_option_with_no_status_stops_the_letter(self):
+        e = self.person(end=date(2026, 12, 19))
+        self.client.force_login(self.hr)
+        resp = self.client.post(reverse("letter_new", args=[e.pk, "confirmation"]), {
+            "letter_date": "2026-12-22", "f_confirmation_date": "2026-12-20", "action": "issue", "update_record": "on"})
+        self.assertTrue(any("status" in x for x in resp.context["errors"]))
+        self.assertFalse(e.letters.exists())
+
+    # --- the worker ---
+    def test_the_worker_runs_the_checks_once_a_day(self):
+        from . import worker
+        with mock.patch("tickets.employee_probation.probation_checks", return_value=(0, 0)) as m:
+            w = worker.Worker()
+            w.round()
+            w.round()
+        self.assertEqual(m.call_count, 1)

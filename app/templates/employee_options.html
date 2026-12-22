@@ -2,12 +2,13 @@
 {% block title %}Employee drop-down lists{% endblock %}
 {% block content %}
 <div class="page-head"><div><h1>Employee drop-down lists</h1><p class="sub">The choices on the employee form. Hiding a choice removes it from new records; employees who already have it keep it.</p></div>
-  <div class="head-actions"><a class="btn" href="{% url 'employee_list' %}">Back to employees</a></div></div>
+  <div class="head-actions"><a class="btn" href="{% url 'employee_probation_settings' %}">Probation reminders</a><a class="btn" href="{% url 'employee_list' %}">Back to employees</a></div></div>
 <div class="grid-2">
 {% for kind, label, items in groups %}
   <section class="panel"><header><h2>{{ label }}</h2></header>
     <ul class="file-list">{% for o in items %}<li>{% if o.active %}{{ o.name }}{% else %}<s class="muted">{{ o.name }}</s>{% endif %}
-      <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="do" value="toggle"><input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="id" value="{{ o.pk }}"><button class="btn btn-s btn-ghost" type="submit">{% if o.active %}Hide{% else %}Show again{% endif %}</button></form></li>
+      <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="do" value="toggle"><input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="id" value="{{ o.pk }}"><button class="btn btn-s btn-ghost" type="submit">{% if o.active %}Hide{% else %}Show again{% endif %}</button></form>{% if kind == "status" %}
+      <form method="post" style="display:inline">{% csrf_token %}<input type="hidden" name="do" value="probation"><input type="hidden" name="kind" value="{{ kind }}"><input type="hidden" name="id" value="{{ o.pk }}"><button class="btn btn-s btn-ghost" type="submit" title="Probation statuses get overdue flags and reminders">{% if o.is_probation %}<b>Probation status</b> (turn off){% else %}Mark as probation status{% endif %}</button></form>{% endif %}</li>
       {% empty %}<li class="muted">Nothing yet. Add the first one below.</li>{% endfor %}</ul>
     <form method="post" class="field-with-btn">{% csrf_token %}<input type="hidden" name="do" value="add"><input type="hidden" name="kind" value="{{ kind }}">
       <input name="name" maxlength="80" placeholder="Add {{ label|lower }}" aria-label="Add {{ label|lower }}"><button class="btn btn-s" type="submit">Add</button></form>

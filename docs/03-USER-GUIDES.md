@@ -244,6 +244,10 @@ menu item.
   numbers are hidden until you press **Show salary and ID numbers**; that is recorded.
 - **Add or change** (Manage only): press **Add employee**, or **Edit** on a record. Fields marked * must be filled. The ID
   is made for you from the work location. Add photos and scanned documents on the same form.
+- **Probation** (Manage only): when a probation has ended and the status has not been changed, the list shows **Probation
+  overdue** and the employee's page shows a banner. Issue the **confirmation letter** with the option to update the record
+  ticked, or edit the status yourself. You also get a reminder a few days before it ends. Details: Administrator guide,
+  section 7b.
 - **When someone leaves** (Manage only): press **Mark inactive** on their page and give the reason. Records are never
   deleted, and an employee can be made active again.
 - **Letters** (Manage only): on an employee's page, under **Letters**, press the kind of letter (appointment, confirmation,

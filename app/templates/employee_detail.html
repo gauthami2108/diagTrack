@@ -10,6 +10,11 @@
   </div>
 </div>
 
+{% if probation_note %}<div class="callout {% if probation_left < 0 %}callout-bad{% endif %}" role="status">{% icon 'clock' %}<div>
+  {% if probation_left < 0 %}<b>Probation ended {% if probation_abs == 1 %}yesterday{% else %}{{ probation_abs }} days ago{% endif %}</b> ({{ e.probation_end|date:"d M Y" }}) and the status is still <b>{{ e.status.name }}</b>. Update the status, or issue the confirmation letter and tick the option to update the record.
+  {% elif probation_left == 0 %}<b>Probation ends today</b> ({{ e.probation_end|date:"d M Y" }}). Decide on confirmation.
+  {% else %}<b>Probation ends in {{ probation_left }} day{{ probation_left|pluralize }}</b> ({{ e.probation_end|date:"d M Y" }}).{% endif %}
+  <a href="{% url 'employee_edit' e.pk %}">Edit the record</a></div></div>{% endif %}
 <div class="grid-2">
   <div class="stack">
     <section class="panel"><header><h2>Personal</h2></header>

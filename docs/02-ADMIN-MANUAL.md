@@ -508,6 +508,30 @@ stored encrypted.
 **People who leave.** Records are never deleted. On the employee's page use **Mark inactive** and give a reason (it is
 required). They stay on file, appear under **Inactive** or **Everyone**, and can be made active again.
 
+**Probation.** DiagTrack never changes an employee's status by itself unless you turn the automatic switch on (below). It
+does watch for probations that have ended and not been dealt with.
+
+1. Tell DiagTrack which statuses mean probation: **Employee records, Drop-down lists**, under Employment status, press
+   **Mark as probation status** next to it (the status called Probation is marked for you).
+2. For employees on a probation status who have a **probation end date**:
+   - People with Manage access (and Management) see **Probation overdue** next to the status in the list once the date
+     has passed. The list can be filtered to **Probation overdue**. People with View access do not see this, because the
+     probation dates are hidden from them.
+   - On the employee's page, people with Manage access see a banner when the probation ends within the reminder days,
+     today, or has passed, with a link to edit the record.
+   - Administrators and people with Manage access get a reminder in the bell and by your other alert channels: **once**
+     when the end date is within the reminder days (7 by default) and **once more** when it has passed without the
+     status being changed. Changing the end date starts the reminders again. The reminder names the employee, position,
+     centre and dates, and never salary or ID numbers. A probation recorded more than 30 days after it ended is not announced.
+3. **Employee records, Probation** (or the link on the Drop-down lists page) sets the reminder days and the optional
+   **automatic switch**. When it is on, on the **regularization date** DiagTrack changes the status of people still on a
+   probation status to the status you choose. It only changes people who have a regularization date, writes it in their
+   activity log, and tells the HR team. It is **off by default**.
+4. **The confirmation letter can update the record.** When you issue a confirmation letter for someone on probation, the
+   option "When the letter is issued, also set the status and the regularization date" is ticked. Choose the status (for
+   example Confirmed); issuing the letter then sets it and sets the regularization date to the "confirmed with effect
+   from" date, and both are written to the activity log. Untick it to issue the letter without changing the record.
+
 **Activity.** Each employee's page shows people with Manage access who opened or changed it, what changed, when it was
 revealed, exported or a document opened. The log lists the names of the fields that changed but never salary or ID numbers.
 

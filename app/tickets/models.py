@@ -1137,6 +1137,9 @@ class EmployeeOption(models.Model):
     kind = models.CharField(max_length=12, choices=KINDS)
     name = models.CharField(max_length=80)
     active = models.BooleanField(default=True)
+    is_probation = models.BooleanField(
+        default=False, help_text="For a status: people with it are on probation, so overdue probation is flagged "
+                                 "and reminders are sent.")
 
     class Meta:
         ordering = ["kind", "name"]
@@ -1193,6 +1196,9 @@ class Employee(models.Model):
     state = models.CharField("state or province", max_length=80, blank=True)
     pin_code = models.CharField("PIN or zip code", max_length=10, blank=True)
 
+    probation_alert_for = models.DateField(null=True, blank=True, editable=False)
+    probation_alert_stage = models.PositiveSmallIntegerField(default=0, editable=False)
+
     # Records are never deleted, only made inactive
     active = models.BooleanField(default=True)
     inactive_on = models.DateField(null=True, blank=True)
@@ -1212,6 +1218,18 @@ class Employee(models.Model):
     @property
     def full_name(self):
         return f"{self.first_name} {self.last_name}".strip()
+
+    @property
+    def probation_days_left(self):
+        """Days until the probation ends (negative once it has), or None when not on probation or no end date."""
+        if not (self.active and self.status_id and self.status.is_probation and self.probation_end):
+            return None
+        return (self.probation_end - timezone.localdate()).days
+
+    @property
+    def probation_overdue(self):
+        left = self.probation_days_left
+        return left is not None and left < 0
 
     @property
     def complete_address(self):
@@ -1499,3 +1517,18 @@ class EmployeeLetter(models.Model):
 
     def __str__(self):
         return self.reference
+
+
+
+class EmployeeSettings(models.Model):
+    """One row: how probation is watched. The automatic switch is off until someone turns it on."""
+    remind_days = models.PositiveSmallIntegerField(
+        default=7, help_text="Remind the HR team this many days before a probation ends.")
+    auto_enabled = models.BooleanField(
+        default=False, help_text="On the regularization date, change the status of people still on probation.")
+    auto_status = models.ForeignKey(EmployeeOption, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+                                    limit_choices_to={"kind": "status"})
+
+    @classmethod
+    def get(cls):
+        return cls.objects.first() or cls.objects.create()

@@ -25,7 +25,7 @@ from django.utils.safestring import mark_safe
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from .models import Centre, Employee, EmployeeDocument, EmployeeLog, EmployeeOption
+from .models import Centre, Employee, EmployeeDocument, EmployeeLog, EmployeeOption, EmployeeSettings
 from .views import _safe, role_required
 from .views_insurance import serve_document
 
@@ -167,7 +167,9 @@ def _filtered(request):
     q = request.GET.get("q", "").strip()
     show = request.GET.get("show", "active")
     qs = Employee.objects.select_related("department", "position", "status", "employee_type", "work_location")
-    if show == "active":
+    if show == "probation" and request.user.employee_sees_all:   # the probation dates are not for View access
+        qs = qs.filter(active=True, status__is_probation=True, probation_end__lt=timezone.localdate())
+    elif show == "active" or show == "probation":
         qs = qs.filter(active=True)
     elif show == "inactive":
         qs = qs.filter(active=False)
@@ -180,10 +182,13 @@ def _filtered(request):
 def employee_list(request):
     qs, q, show = _filtered(request)
     page = Paginator(qs, 25).get_page(request.GET.get("page"))
+    sees_all = request.user.employee_sees_all
+    shows = [("active", "Active"), ("inactive", "Inactive"), ("all", "Everyone")]
+    if sees_all:
+        shows.insert(1, ("probation", "Probation overdue"))
     return render(request, "employees.html", {
-        "page": page, "q": q, "show": show,
-        "shows": [("active", "Active"), ("inactive", "Inactive"), ("all", "Everyone")],
-        "can_manage": request.user.can_manage_employees,
+        "page": page, "q": q, "show": show if (sees_all or show != "probation") else "active", "shows": shows,
+        "can_manage": request.user.can_manage_employees, "sees_all": sees_all,
     })
 
 
@@ -201,7 +206,11 @@ def employee_detail(request, pk):
     full = request.user.employee_sees_all
     reveal = full and request.GET.get("reveal") == "1"
     _log(emp, request.user, "Revealed salary and ID numbers" if reveal else "Opened the record")
+    left = emp.probation_days_left if request.user.can_manage_employees else None
     ctx = {"e": emp, "full": full, "reveal": reveal, "can_manage": request.user.can_manage_employees,
+           "probation_left": left,
+           "probation_note": (left is not None and left <= EmployeeSettings.get().remind_days),
+           "probation_abs": abs(left) if left is not None else None,
            "documents": emp.documents.all() if full else [],
            "log": emp.log.select_related("actor")[:30] if request.user.can_manage_employees else []}
     if full:
@@ -436,6 +445,11 @@ def employee_options(request):
                     messages.success(request, f"{name} added.")
                 else:
                     messages.info(request, f"{name} is already on the list.")
+        elif request.POST.get("do") == "probation" and kind == EmployeeOption.STATUS:
+            opt = get_object_or_404(EmployeeOption, pk=request.POST.get("id") or 0, kind=kind)
+            opt.is_probation = not opt.is_probation
+            opt.save()
+            messages.success(request, f"{opt.name} is {'now' if opt.is_probation else 'no longer'} a probation status.")
         elif request.POST.get("do") == "toggle":
             opt = get_object_or_404(EmployeeOption, pk=request.POST.get("id") or 0, kind=kind)
             opt.active = not opt.active
@@ -518,3 +532,41 @@ def employee_import_template(request):
                         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     resp["Content-Disposition"] = 'attachment; filename="employee-import-template.xlsx"'
     return resp
+
+
+
+@manager
+def employee_probation_settings(request):
+    cfg = EmployeeSettings.get()
+    statuses = EmployeeOption.objects.filter(kind=EmployeeOption.STATUS, active=True, is_probation=False)
+    errors = []
+    if request.method == "POST":
+        p = request.POST
+        try:
+            days = int(p.get("remind_days", ""))
+            if not 1 <= days <= 90:
+                raise ValueError
+        except ValueError:
+            errors.append("Enter the reminder days as a number from 1 to 90.")
+            days = cfg.remind_days
+        target = statuses.filter(pk=p.get("auto_status") or 0).first()
+        auto = p.get("auto_enabled") == "on"
+        if auto and not target:
+            errors.append("Choose the status to switch to, or turn the automatic switch off.")
+        if not errors:
+            cfg.remind_days, cfg.auto_enabled, cfg.auto_status = days, auto, target
+            cfg.save()
+            _log_setting(request.user, cfg)
+            messages.success(request, "Probation settings saved.")
+            return redirect("employee_probation_settings")
+        cfg.remind_days, cfg.auto_enabled = days, auto
+    return render(request, "employee_probation.html", {
+        "cfg": cfg, "statuses": statuses, "errors": errors,
+        "probation_statuses": EmployeeOption.objects.filter(kind=EmployeeOption.STATUS, is_probation=True)})
+
+
+def _log_setting(user, cfg):
+    EmployeeLog.objects.create(
+        actor=user, label="Probation settings",
+        text=f"Reminders {cfg.remind_days} days before; automatic switch "
+             f"{'on, to ' + cfg.auto_status.name if cfg.auto_enabled and cfg.auto_status else 'off'}")

@@ -33,6 +33,13 @@ class Worker:
             ins = services.insurance_checks()
             lic = services.licence_checks()
             pm_sent = services.run_pm_checks()
+            try:
+                from . import employee_probation
+                prob_sent, prob_switched = employee_probation.probation_checks(today)
+                if prob_sent or prob_switched:
+                    log.info("Probation: %s reminders sent, %s statuses changed.", prob_sent, prob_switched)
+            except Exception:
+                log.exception("Probation checks failed.")
             self.amc_day = today
             if amc:
                 log.info("Sent %s AMC expiry alerts.", amc)

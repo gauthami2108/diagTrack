@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}Probation reminders{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Probation reminders</h1>
+  <p class="sub">DiagTrack never changes an employee's status on its own unless you turn the automatic switch on below. Employees whose status is a <b>probation status</b> ({% for s in probation_statuses %}{{ s.name }}{% if not forloop.last %}, {% endif %}{% empty %}none yet{% endfor %}) are watched. Choose which statuses count under <a href="{% url 'employee_options' %}">Drop-down lists</a>.</p></div>
+  <div class="head-actions"><a class="btn" href="{% url 'employee_list' %}">Employee records</a></div></div>
+{% if errors %}<div class="callout callout-bad" role="alert">{% icon 'circle-alert' %}<div><ul>{% for x in errors %}<li>{{ x }}</li>{% endfor %}</ul></div></div>{% endif %}
+<form class="form-card" method="post" novalidate>{% csrf_token %}
+  <label class="field"><span>Remind the HR team this many days before probation ends</span><input type="number" name="remind_days" min="1" max="90" value="{{ cfg.remind_days }}" required>
+    <small class="muted">Administrators and people with Manage access are reminded once at this point and once more if the end date passes without the status being changed. The bell and your other alert channels are used.</small></label>
+  <fieldset class="field"><legend><span>Automatic switch (off by default)</span></legend>
+    <label class="check-pill"><input type="checkbox" name="auto_enabled" {% if cfg.auto_enabled %}checked{% endif %}><span>On the regularization date, change the status of people still on probation</span></label>
+    <label class="field"><span>Change it to</span><select name="auto_status"><option value="">Choose a status</option>{% for s in statuses %}<option value="{{ s.pk }}" {% if cfg.auto_status_id == s.pk %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></label>
+    <small class="muted">Only employees who have a regularization date are changed. Everyone else is left for a person to decide. Each change is written to the employee's activity log and the HR team is told.</small></fieldset>
+  <div class="form-foot"><button class="btn btn-primary" type="submit">Save</button></div>
+</form>
+{% endblock %}

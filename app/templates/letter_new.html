@@ -19,6 +19,12 @@
   <label class="field"><span>{{ f.label }}{% if f.type != "money" %} <span class="bad-text" aria-hidden="true">*</span>{% endif %}</span>
     <input name="f_{{ f.key }}" {% if f.type == "date" %}type="date"{% elif f.type == "int" %}type="number" min="1"{% else %}inputmode="{% if f.type == 'money' %}decimal{% else %}text{% endif %}"{% endif %} value="{{ f.value }}"></label>
   {% endfor %}
+  {% if kind == "confirmation" %}
+  <fieldset class="field"><legend><span>The employee's record</span></legend>
+    <label class="check-pill"><input type="checkbox" name="update_record" {% if state.update_record %}checked{% endif %}><span>When the letter is issued, also set the status and the regularization date on the record</span></label>
+    <label class="field"><span>Set the status to</span><select name="new_status"><option value="">Choose a status</option>{% for s in statuses %}<option value="{{ s.pk }}" {% if state.new_status == s.pk|stringformat:"s" %}selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></label>
+    <small class="muted">The regularization date becomes the "confirmed with effect from" date above. Now: {{ e.status.name }}.</small></fieldset>
+  {% endif %}
   {% if uses_table %}
   <h3 class="kv-h">Salary breakup (per annum)</h3>
   <div class="table-wrap"><table class="table"><thead><tr><th>Component</th><th>Per annum (Rs.)</th></tr></thead><tbody>

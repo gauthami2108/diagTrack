@@ -20,7 +20,8 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from . import letters as L
-from .models import (EmployeeLetter, EmployeeOption, LetterSetup, LetterTemplate, SiteSettings)
+from .models import (EmployeeLetter, EmployeeOption, EmployeeSettings, LetterSetup, LetterTemplate,
+                     SiteSettings)
 from .views import _safe, role_required
 from .views_employees import _get, _log, check_files
 
@@ -95,6 +96,11 @@ def _read_form(post, emp, kind, tpl):
                 L.money(v)
             except ValueError as exc:
                 errors.append(f"{label}: {exc}")
+    state["update_record"] = kind == "confirmation" and post.get("update_record") == "on"
+    state["new_status"] = post.get("new_status", "")
+    if state["update_record"] and not EmployeeOption.objects.filter(
+            kind=EmployeeOption.STATUS, active=True, pk=state["new_status"] or 0).exists():
+        errors.append("Choose the status to set when the letter is issued, or untick the option.")
     state["ctc"] = None
     if kind in ("appointment", "increment"):
         try:
@@ -173,7 +179,14 @@ def _initial(emp, kind, tpl):
         ctc = L.money(emp.salary) if emp.salary else None
     except ValueError:
         pass
+    cfg = EmployeeSettings.get()
+    target = (cfg.auto_status if cfg.auto_status_id and not cfg.auto_status.is_probation else None) or \
+        EmployeeOption.objects.filter(kind=EmployeeOption.STATUS, active=True, is_probation=False,
+                                      name__iexact="Confirmed").first() or \
+        EmployeeOption.objects.filter(kind=EmployeeOption.STATUS, active=True, is_probation=False).first()
     return {"letter_date": today, "fields": fields, "ctc": ctc,
+            "update_record": kind == "confirmation" and bool(emp.status_id and emp.status.is_probation),
+            "new_status": str(target.pk) if target else "",
             "breakup": [[n, str(a)] for n, a in L.default_breakup(L.parse_components(tpl.breakup), ctc)] if ctc else []}
 
 
@@ -237,6 +250,7 @@ def letter_new(request, pk, kind):
         "kind_fields": [{"key": k, "label": lb, "type": t, "value": state["fields"].get(k, "")}
                         for k, lb, t, _ in L.KINDS[kind][1]],
         "has_ctc": kind in ("appointment", "increment"), "uses_table": uses_table, "errors": errors,
+        "statuses": EmployeeOption.objects.filter(kind=EmployeeOption.STATUS, active=True),
         "preview": preview, "setup": setup,
         "date_value": state["letter_date"].isoformat() if state.get("letter_date") else ""})
 
@@ -259,6 +273,15 @@ def _issue(user, emp, tpl, kind, state, setup, site):
         letter.docx.save(f"{safe}.docx", ContentFile(L.render_docx(blocks, breakup, sd)), save=False)
         letter.save()
         _log(emp, user, f"Issued {letter.get_kind_display().lower()} {ref}")
+        if kind == "confirmation" and state.get("update_record"):
+            new = EmployeeOption.objects.get(pk=state["new_status"])
+            old_name = emp.status.name
+            emp.status = new
+            emp.regularization_date = L.parse_date(state["fields"]["confirmation_date"])
+            emp.updated_by = user
+            emp.save()
+            _log(emp, user, f"Status changed from {old_name} to {new.name} and regularization date set to "
+                            f"{emp.regularization_date:%d %b %Y} by confirmation letter {ref}")
     return letter
 
 
