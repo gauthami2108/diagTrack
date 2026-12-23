@@ -72,13 +72,13 @@
     </td>
     <td>
       <form method="post" action="{% url 'pm_trigger_ticket' pm.pk %}" style="display:inline;">{% csrf_token %}
-        <button type="submit" class="btn btn-s btn-soft" title="Generate PM ticket now">{% icon 'plus' %}Raise Ticket</button>
+        <button type="submit" class="btn btn-s btn-soft" title="Generate PM ticket now">{% icon 'circle-plus' %}Raise Ticket</button>
       </form>
     </td>
   </tr>{% endfor %}</tbody>
 </table></div>
 {% else %}
-<div class="empty-big">{% icon 'calendar' %}<h2>No PM schedules yet</h2><p>Open any equipment detail page to configure recurring Preventive Maintenance checks.</p></div>
+<div class="empty-big">{% icon 'clock' %}<h2>No PM schedules yet</h2><p>Open any equipment detail page to configure recurring Preventive Maintenance checks.</p></div>
 {% endif %}
 
 {% elif tab == 'penalties' %}

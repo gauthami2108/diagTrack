@@ -5837,3 +5837,19 @@ class ProbationTests(Base):
             w.round()
             w.round()
         self.assertEqual(m.call_count, 1)
+
+
+class IconSetTests(TestCase):
+    """A button must never ask for an icon that is not in the icon set: it would show an empty gap."""
+
+    def test_every_icon_used_in_a_template_exists_in_the_icon_set(self):
+        import re
+        base = settings.BASE_DIR
+        sprite = set(re.findall(r'symbol id="([a-z0-9-]+)"',
+                                (base / "static" / "icons.svg").read_text(encoding="utf-8")))
+        missing = {}
+        for f in (base / "templates").rglob("*.html"):
+            for name in re.findall(r"""icon\s+['"]([a-z0-9-]+)['"]""", f.read_text(encoding="utf-8")):
+                if name not in sprite:
+                    missing.setdefault(name, set()).add(f.name)
+        self.assertEqual(missing, {})
