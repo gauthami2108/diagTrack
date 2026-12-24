@@ -161,7 +161,7 @@ class User(AbstractUser):
     )
     departments = models.ManyToManyField(
         Department, blank=True, related_name="members",
-        help_text="Only for agents and department heads: the teams they work in.",
+        help_text="The teams an agent or department head works in. A requester with departments ticked can raise tickets only for those.",
     )
     photo = models.FileField(upload_to="people/", blank=True,
                              help_text="Optional. A square photo looks best. People can also set this themselves.")

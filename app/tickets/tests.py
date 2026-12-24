@@ -5853,3 +5853,32 @@ class IconSetTests(TestCase):
                 if name not in sprite:
                     missing.setdefault(name, set()).add(f.name)
         self.assertEqual(missing, {})
+
+
+class DepartmentsHelpTextTests(TestCase):
+    """The Users form must describe what departments really do for each role."""
+
+    def test_help_text_and_form_text_mention_requesters(self):
+        self.assertNotIn("Only for agents", User._meta.get_field("departments").help_text)
+        self.assertIn("requester", User._meta.get_field("departments").help_text)
+        admin = User.objects.create_user("deptadmin", password="Demo@12345", role=User.ADMIN, is_staff=True,
+                                         is_superuser=True)
+        self.client.force_login(admin)
+        page = self.client.get(reverse("masters_hub") + "?tab=users")
+        self.assertContains(page, "can raise tickets only for those")
+
+
+class TestSpeedSettingsTests(TestCase):
+    """Tests use a fast password hasher; the real default stays strong."""
+
+    def test_tests_use_the_fast_hasher_and_users_can_still_sign_in(self):
+        from django.contrib.auth.hashers import make_password
+        self.assertIn("MD5", settings.PASSWORD_HASHERS[0])
+        User.objects.create_user("speedy", password="Demo@12345", role=User.REQUESTER)
+        self.assertTrue(self.client.login(username="speedy", password="Demo@12345"))
+        self.assertTrue(make_password("x").startswith("md5$"))
+
+    def test_the_fast_hasher_is_only_switched_on_for_the_test_command(self):
+        text = (settings.BASE_DIR / "config" / "settings.py").read_text(encoding="utf-8")
+        self.assertIn('if "test" in _sys.argv:', text)
+        self.assertEqual(text.count("MD5PasswordHasher"), 1)

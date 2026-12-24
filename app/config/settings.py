@@ -165,3 +165,9 @@ LOGGING = {
     "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "plain"}},
     "root": {"handlers": ["console"], "level": "INFO"},
 }
+
+# Tests create hundreds of users. Strong password hashing (deliberately slow) would take most of the test run,
+# so tests use a fast hasher. Nothing else changes: real sign-ins always use the strong default.
+import sys as _sys  # noqa: E402
+if "test" in _sys.argv:
+    PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
