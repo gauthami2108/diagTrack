@@ -8,7 +8,7 @@ from unittest import mock
 
 from django.conf import settings
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
 
@@ -5882,3 +5882,143 @@ class TestSpeedSettingsTests(TestCase):
         text = (settings.BASE_DIR / "config" / "settings.py").read_text(encoding="utf-8")
         self.assertIn('if "test" in _sys.argv:', text)
         self.assertEqual(text.count("MD5PasswordHasher"), 1)
+
+
+class LookupKeyTests(TestCase):
+    """Aadhaar and PAN lookup values: duplicates refused by the database, and nobody decrypted to check."""
+
+    @classmethod
+    def setUpTestData(cls):
+        from .models import EmployeeOption
+        cls.centre = Centre.objects.create(name="Lookup Centre", code="LKP", active=True)
+        o = EmployeeOption.objects
+        cls.dept, _ = o.get_or_create(kind="department", name="Accounts")
+        cls.pos, _ = o.get_or_create(kind="position", name="Accountant")
+        cls.st = o.get(kind="status", name="Probation")
+        cls.ty = o.get(kind="type", name="Full-time")
+
+    def make(self, first, aadhaar="", pan="", **kw):
+        from .models import Employee
+        return Employee.objects.create(
+            employee_id=Employee.next_id(self.centre), first_name=first, last_name="Rao", gender="Female",
+            department=self.dept, position=self.pos, date_hired=date(2026, 1, 1), status=self.st,
+            employee_type=self.ty, work_location=self.centre, aadhaar=aadhaar, pan=pan, **kw)
+
+    def test_lookup_values_are_kept_and_do_not_reveal_the_number(self):
+        from .crypto import lookup_hash
+        e = self.make("Lakshmi", "123456789012", "ABCDE1234F")
+        self.assertEqual(len(e.aadhaar_key), 64)
+        self.assertNotIn("1234", e.aadhaar_key)
+        self.assertEqual(e.aadhaar_key, lookup_hash("1234 5678 9012"))            # spacing does not matter
+        self.assertEqual(e.pan_key, lookup_hash("abcde1234f"))                    # nor capital letters
+        e.aadhaar = "999988887777"
+        e.save()
+        self.assertEqual(e.aadhaar_key, lookup_hash("999988887777"))
+        e.pan = ""
+        e.save()
+        self.assertIsNone(e.pan_key)
+
+    def test_the_database_refuses_a_duplicate_number(self):
+        from django.db import IntegrityError, transaction
+        self.make("One", "123456789012", "ABCDE1234F")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            self.make("Two", "123456789012")
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            self.make("Three", "999988887777", "abcde1234f")
+        self.make("Four", "")                                                      # no number: any number allowed
+        self.make("Five", "")
+
+    def test_a_save_that_names_other_fields_keeps_the_keys(self):
+        e = self.make("Keep", "123456789012", "ABCDE1234F")
+        e.probation_alert_stage = 2
+        e.save(update_fields=["probation_alert_stage"])
+        e.refresh_from_db()
+        self.assertTrue(e.aadhaar_key and e.pan_key)
+
+    def test_the_form_finds_a_duplicate_without_decrypting_anyone(self):
+        from .views_employees import EmployeeForm
+        for i in range(30):
+            self.make(f"Person{i}", f"1000000000{i:02d}")
+        base = {"first_name": "New", "last_name": "Person", "gender": "Female", "aadhaar": "555566667777",
+                "department": self.dept.pk, "position": self.pos.pk, "date_hired": "2026-02-01", "status": self.st.pk,
+                "work_location": self.centre.pk}
+        with mock.patch("tickets.crypto.decrypt", wraps=__import__("tickets.crypto", fromlist=["decrypt"]).decrypt) as dec:
+            form = EmployeeForm(base)
+            self.assertTrue(form.is_valid(), form.errors)
+            self.assertEqual(dec.call_count, 0)
+            dup = EmployeeForm(dict(base, aadhaar="1000000000 07"))
+            self.assertFalse(dup.is_valid())
+            self.assertIn("already on record", str(dup.errors["aadhaar"]))
+            self.assertLess(dec.call_count, 10)                                    # only the one clashing person
+
+    def test_the_excel_import_does_not_decrypt_everyone_either(self):
+        import io
+        from openpyxl import Workbook
+        from . import employee_import as imp
+        for i in range(30):
+            self.make(f"Person{i}", f"1000000000{i:02d}", f"ABCDE12{i:02d}F")
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Employees"
+        heads = [h for h, *_ in imp.COLUMNS]
+        ws.append(heads)
+        for n in range(3):
+            row = {"First name": f"New{n}", "Last name": "Rao", "Gender": "Female", "Aadhaar number": f"2000000000{n:02d}",
+                   "Department": "Accounts", "Position": "Accountant", "Date hired": "01/02/2026",
+                   "Employment status": "Probation", "Work location": "LKP"}
+            ws.append([row.get(h, "") for h in heads])
+        buf = io.BytesIO()
+        wb.save(buf)
+        with mock.patch("tickets.crypto.decrypt", wraps=__import__("tickets.crypto", fromlist=["decrypt"]).decrypt) as dec:
+            plan = imp.read(buf.getvalue())
+        self.assertEqual([r.action for r in plan.rows], ["new", "new", "new"])
+        self.assertEqual(dec.call_count, 0)
+
+    def test_the_import_still_finds_an_existing_employee_by_aadhaar(self):
+        import io
+        from openpyxl import Workbook
+        from . import employee_import as imp
+        e = self.make("Existing", "123456789012", mobile="9000000000")
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Employees"
+        heads = [h for h, *_ in imp.COLUMNS]
+        ws.append(heads)
+        row = {"First name": "Existing", "Last name": "Rao", "Aadhaar number": "1234 5678 9012", "Mobile": "9111111111"}
+        ws.append([row.get(h, "") for h in heads])
+        buf = io.BytesIO()
+        wb.save(buf)
+        plan = imp.read(buf.getvalue())
+        self.assertEqual([(r.action, r.employee.pk) for r in plan.rows], [("update", e.pk)])
+
+
+class LookupKeyMigrationTests(TransactionTestCase):
+    """Employees that already exist get their lookup values when the migration runs."""
+
+    def test_existing_employees_are_given_their_keys(self):
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+        before = [("tickets", "0035_departments_help_text")]
+        after = [("tickets", "0036_employee_lookup_keys")]
+        executor = MigrationExecutor(connection)
+        executor.migrate(before)
+        old = executor.loader.project_state(before).apps
+        Centre_, Option, Emp = (old.get_model("tickets", n) for n in ("Centre", "EmployeeOption", "Employee"))
+        centre = Centre_.objects.create(name="Mig Centre", code="MIG", active=True)
+        opt = lambda kind, name: Option.objects.get_or_create(kind=kind, name=name)[0]
+        for aad, pan, n in (("123456789012", "ABCDE1234F", 1), ("987654321098", "", 2), ("", "", 3)):
+            Emp.objects.create(employee_id=f"MIG-E000{n}", first_name=f"P{n}", last_name="Rao", gender="Female",
+                               department=opt("department", "Accounts"), position=opt("position", "Accountant"),
+                               date_hired=date(2026, 1, 1), status=opt("status", "Probation"), work_location=centre,
+                               aadhaar=aad, pan=pan)
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(after)
+        from .crypto import lookup_hash
+        from .models import Employee
+        rows = {e.employee_id: e for e in Employee.objects.filter(employee_id__startswith="MIG-")}
+        self.assertEqual(rows["MIG-E0001"].aadhaar_key, lookup_hash("123456789012"))
+        self.assertEqual(rows["MIG-E0001"].pan_key, lookup_hash("ABCDE1234F"))
+        self.assertEqual(rows["MIG-E0002"].aadhaar_key, lookup_hash("987654321098"))
+        self.assertIsNone(rows["MIG-E0002"].pan_key)
+        self.assertIsNone(rows["MIG-E0003"].aadhaar_key)

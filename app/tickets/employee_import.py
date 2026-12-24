@@ -218,13 +218,18 @@ def read(data):
         raise ImportFileError(f"The file has {len(body)} employees. Import at most {MAX_ROWS} at a time.")
 
     options, centres = _lookup_tables()
-    known = {"aadhaar": {}, "pan": {}}
-    by_aadhaar = {}
-    for e in Employee.objects.all():
-        by_aadhaar[e.aadhaar] = e
-        known["aadhaar"][e.aadhaar] = e
-        if e.pan:
-            known["pan"][e.pan] = e
+    from .crypto import lookup_hash
+    # Every existing Aadhaar and PAN is known by its lookup value, so nobody has to be decrypted for the check.
+    known = {"aadhaar": dict(Employee.objects.exclude(aadhaar_key=None).values_list("aadhaar_key", "pk")),
+             "pan": dict(Employee.objects.exclude(pan_key=None).values_list("pan_key", "pk"))}
+    loaded = {}
+
+    def employee_for(aadhaar_number):
+        pk = known["aadhaar"].get(lookup_hash(aadhaar_number)) if aadhaar_number else None
+        if pk and pk not in loaded:
+            loaded[pk] = Employee.objects.select_related("department", "position", "status", "employee_type",
+                                                         "work_location").get(pk=pk)
+        return loaded.get(pk)
 
     plan = Plan()
     seen_aadhaar, seen_pan = {}, {}
@@ -233,7 +238,7 @@ def read(data):
         plan.rows.append(row)
         raw = {k: cells[i] if i < len(cells) else None for k, i in columns.items()}
         aadhaar = re.sub(r"[\s-]", "", _text(raw.get("aadhaar")))
-        existing = by_aadhaar.get(aadhaar) if aadhaar else None
+        existing = employee_for(aadhaar)
         row.employee = existing
         values = _current(existing) if existing else {"nationality": "Indian"}
         errors = []

@@ -486,7 +486,7 @@ gender, Aadhaar number, department, position, date hired, employment status and 
 
 - **Employee ID** is made when you save: the work location's short code, then `-E` and a running number for that
   location (for example `KKP-E0001`, `KKP-E0002`). It never changes, even if the work location is changed later.
-- **Aadhaar** must be 12 digits, **PAN** must look like ABCDE1234F. The same Aadhaar or PAN cannot be recorded twice.
+- **Aadhaar** must be 12 digits, **PAN** must look like ABCDE1234F. The same Aadhaar or PAN cannot be recorded twice: the database itself refuses it, even if two people save at the same moment.
 - **Photo**: JPG or PNG up to 2 MB. **Scanned documents**: PDF, JPG or PNG up to 5 MB each; several at a time. The
   type is checked from the file itself, not just its name.
 - **Department, position, status and type** come from lists that you keep yourself (next paragraph). **Work location**

@@ -1172,6 +1172,9 @@ class Employee(models.Model):
     emergency_number = models.CharField(max_length=20, blank=True)
     aadhaar = EncryptedTextField("Aadhaar number", blank=True, default="")
     pan = EncryptedTextField("PAN card number", blank=True, default="")
+    # A one-way lookup value for each number, so the database itself can refuse a duplicate without decrypting anyone.
+    aadhaar_key = models.CharField(max_length=64, null=True, blank=True, unique=True, editable=False)
+    pan_key = models.CharField(max_length=64, null=True, blank=True, unique=True, editable=False)
 
     # Employment
     department = models.ForeignKey(EmployeeOption, on_delete=models.PROTECT, related_name="+",
@@ -1218,6 +1221,16 @@ class Employee(models.Model):
     @property
     def full_name(self):
         return f"{self.first_name} {self.last_name}".strip()
+
+    def save(self, *args, **kwargs):
+        from .crypto import lookup_hash
+        fields = kwargs.get("update_fields")
+        if fields is None or "aadhaar" in fields or "pan" in fields:
+            self.aadhaar_key = lookup_hash(self.aadhaar) if self.aadhaar else None
+            self.pan_key = lookup_hash(self.pan) if self.pan else None
+            if fields is not None:
+                kwargs["update_fields"] = list(fields) + ["aadhaar_key", "pan_key"]
+        super().save(*args, **kwargs)
 
     @property
     def probation_days_left(self):

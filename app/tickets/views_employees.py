@@ -25,6 +25,7 @@ from django.utils.safestring import mark_safe
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from .crypto import lookup_hash
 from .models import Centre, Employee, EmployeeDocument, EmployeeLog, EmployeeOption, EmployeeSettings
 from .views import _safe, role_required
 from .views_insurance import serve_document
@@ -108,13 +109,12 @@ class EmployeeForm(forms.ModelForm):
             self.initial["salary"] = inst.salary
 
     def _clash(self, kind, value):
-        if self.known is not None:
-            other = self.known[kind].get(value)
-            return other if other and other.pk != self.instance.pk else None
-        for other in Employee.objects.exclude(pk=self.instance.pk):
-            if getattr(other, kind) == value:
-                return other
-        return None
+        """Another employee with this Aadhaar or PAN, found through its lookup value (nobody is decrypted)."""
+        key = lookup_hash(value)
+        if self.known is not None:                       # a bulk import looked every key up once, up front
+            pk = self.known[kind].get(key)
+            return Employee.objects.filter(pk=pk).exclude(pk=self.instance.pk).first() if pk else None
+        return Employee.objects.exclude(pk=self.instance.pk).filter(**{f"{kind}_key": key}).first()
 
     def clean_aadhaar(self):
         v = re.sub(r"[\s-]", "", self.cleaned_data["aadhaar"])

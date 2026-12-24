@@ -8,6 +8,7 @@ computer can still read these values.
 """
 import base64
 import hashlib
+import hmac
 import logging
 import os
 
@@ -36,6 +37,15 @@ def field_key():
             return key
         log.warning("FIELD_KEY is not 32 bytes; using the key derived from SECRET_KEY.")
     return hashlib.sha256(("diagtrack-field-key:" + settings.SECRET_KEY).encode("utf-8")).digest()
+
+
+def lookup_hash(value):
+    """A one-way value for finding or de-duplicating a secret (an Aadhaar or PAN number) without decrypting it.
+
+    It uses the same key as the encryption, so it survives a backup and restore, and it cannot be turned back into
+    the number without that key. Spaces and capital letters do not matter."""
+    clean = "".join(str(value).split()).upper()
+    return hmac.new(field_key(), b"diagtrack-lookup:" + clean.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
 def field_key_text():
