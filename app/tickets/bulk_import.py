@@ -854,7 +854,11 @@ def _update(obj, fields):
 def _new_password():
     words = ["lamp", "river", "cloud", "maple", "stone", "tiger", "piano", "lotus", "amber", "cedar", "delta", "ember",
              "fable", "grape", "harbor", "indigo", "jasmine", "kite", "lemon", "mango", "nectar", "orbit", "pepper"]
-    return f"{secrets.choice(words).capitalize()}-{secrets.choice(words)}-{secrets.randbelow(900) + 100}"
+    text = f"{secrets.choice(words).capitalize()}-{secrets.choice(words)}-{secrets.randbelow(900) + 100}"
+    from django.conf import settings
+    while len(text) < settings.PASSWORD_MIN_LENGTH:          # always long enough for the sign-in rules
+        text = f"{secrets.choice(words)}-{text}"
+    return text
 
 
 # --------------------------------------------------------------------------

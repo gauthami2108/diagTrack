@@ -56,6 +56,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "tickets.middleware.IdleTimeoutMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "tickets.middleware.ReadOnlyMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
@@ -104,11 +105,17 @@ else:
     }
 
 AUTH_USER_MODEL = "tickets.User"
+PASSWORD_MIN_LENGTH = int(env("PASSWORD_MIN_LENGTH", "12"))
 AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator",
-     "OPTIONS": {"min_length": 8}},
+     "OPTIONS": {"min_length": PASSWORD_MIN_LENGTH}},
     {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
 ]
+# Signed out after this many minutes without using DiagTrack (the page's own live refreshes do not count).
+# 0 turns it off. The whole sign-in still ends after SESSION_COOKIE_AGE (8 hours) however busy a person is.
+IDLE_TIMEOUT_MINUTES = int(env("IDLE_TIMEOUT_MINUTES", "60"))
 LOGIN_URL = "login"
 LOGIN_REDIRECT_URL = "home"
 # Sign-in lock-out (tickets/signin.py): wrong passwords per user name and per computer, and the pause.

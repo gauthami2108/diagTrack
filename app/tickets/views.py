@@ -819,6 +819,9 @@ class PasswordResetView(auth_views.PasswordResetView):
 
 class PasswordChangeView(auth_views.PasswordChangeView):
     """Changing password terminates all other active sessions across devices."""
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(password_min=dj_settings.PASSWORD_MIN_LENGTH, **kwargs)
+
     def form_valid(self, form):
         resp = super().form_valid(form)
         from . import signin
@@ -1527,6 +1530,7 @@ def masters_hub(request):
         ctx["insurance_access_choices"] = User.INSURANCE_ACCESS
         ctx["employee_access_choices"] = User.EMPLOYEE_ACCESS
         ctx["consumption_choices"] = User.CONSUMPTION_PERMS
+        ctx["password_min"] = dj_settings.PASSWORD_MIN_LENGTH
 
     elif tab == "locks":
         qs = SignInLock.objects.all()
@@ -1687,6 +1691,17 @@ def masters_hub(request):
         ctx["page"] = page
 
     return render(request, "masters_hub.html", ctx)
+
+
+def _password_problem(password, user):
+    """The sentence to show when a password breaks the rules, or '' when it is fine."""
+    from django.contrib.auth.password_validation import validate_password
+    from django.core.exceptions import ValidationError
+    try:
+        validate_password(password, user)
+    except ValidationError as exc:
+        return "That password is not accepted: " + " ".join(exc.messages)
+    return ""
 
 
 @admin_only
@@ -1887,6 +1902,11 @@ def masters_action(request, section):
             if User.objects.filter(username=username).exists():
                 messages.error(request, f"Username '{username}' is already taken.")
                 return redirect(back)
+            problem = _password_problem(password, User(username=username, first_name=first_name, last_name=last_name,
+                                                      email=email))
+            if problem:
+                messages.error(request, problem)
+                return redirect(back)
             new_u = User.objects.create_user(
                 username=username, password=password, first_name=first_name, last_name=last_name,
                 email=email, mobile=mobile, telegram_chat_id=telegram_chat_id, role=role,
@@ -1920,6 +1940,11 @@ def masters_action(request, section):
             mobile = p.get("mobile", "").strip()
             telegram_chat_id = p.get("telegram_chat_id", "").strip()
             new_pw = p.get("new_password", "").strip()
+            if new_pw:
+                problem = _password_problem(new_pw, target_user)
+                if problem:
+                    messages.error(request, problem + " Nothing was changed.")
+                    return redirect(back)
             active = p.get("active") == "on"
 
             target_user.first_name = first_name

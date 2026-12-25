@@ -1034,7 +1034,7 @@
   </div>
   <div class="field-row">
     <label class="field"><span>Username</span><input type="text" name="username" required placeholder="e.g. ravi, priya" autocomplete="username"></label>
-    <label class="field"><span>Initial password</span><input type="password" name="password" required autocomplete="new-password"></label>
+    <label class="field"><span>Initial password</span><input type="password" name="password" required autocomplete="new-password" minlength="{{ password_min }}"><small class="muted">At least {{ password_min }} characters, not a common password, not only numbers.</small></label>
   </div>
   <div class="field-row">
     <label class="field"><span>System role</span>
@@ -1141,7 +1141,7 @@
     <label class="field"><span>Email</span><input type="email" name="email"></label>
     <label class="field"><span>Mobile (SMS/WhatsApp)</span><input type="text" name="mobile"></label>
   </div>
-  <label class="field"><span>Reset password (leave blank to keep current)</span><input type="password" name="new_password" placeholder="Type new password only if changing" autocomplete="new-password"></label>
+  <label class="field"><span>Reset password (leave blank to keep current)</span><input type="password" name="new_password" placeholder="Type new password only if changing" autocomplete="new-password" minlength="{{ password_min }}"><small class="muted">At least {{ password_min }} characters, not a common password, not only numbers.</small></label>
 
   <div>
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px; flex-wrap:wrap; gap:6px;">

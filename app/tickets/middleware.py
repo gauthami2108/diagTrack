@@ -6,10 +6,14 @@ without touching the database, and refreshes itself when the restore is over.
 Read-only: while moving to a new server, people can look but nothing can be changed.
 """
 import time
+from urllib.parse import quote
 
+from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth import logout
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect
+from django.urls import reverse
 from django.template.loader import render_to_string
 
 from . import state
@@ -64,4 +68,32 @@ class ReadOnlyMiddleware:
         if ro and request.method == "POST" and not path.startswith(READONLY_ALLOWED):
             messages.error(request, "DiagTrack is read-only while it moves to a new server. Nothing was changed.")
             return redirect(request.META.get("HTTP_REFERER") or "/")
+        return self.get_response(request)
+
+
+class IdleTimeoutMiddleware:
+    """Signs a person out after IDLE_TIMEOUT_MINUTES without using DiagTrack.
+
+    A page left open on a shared or unlocked computer would otherwise stay signed in for the whole session.
+    The live-update refreshes that an open page makes by itself do not count as use, so they cannot keep it alive."""
+    BACKGROUND = ("/api/live/", "/healthz")
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        minutes = settings.IDLE_TIMEOUT_MINUTES
+        if minutes and request.user.is_authenticated:
+            now = time.time()
+            last = request.session.get("last_active")
+            if last is not None and now - last > minutes * 60:
+                logout(request)
+                if request.path.startswith("/api/") or request.headers.get("X-Requested-With") == "fetch":
+                    return HttpResponse(status=401)
+                target = reverse("login") + "?idle=1"
+                if request.method == "GET" and request.path != reverse("login"):
+                    target += "&next=" + quote(request.get_full_path())
+                return redirect(target)
+            if not request.path.startswith(self.BACKGROUND) and (last is None or now - last > 30):
+                request.session["last_active"] = now
         return self.get_response(request)

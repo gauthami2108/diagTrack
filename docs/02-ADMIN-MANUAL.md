@@ -102,6 +102,15 @@ For each person:
 - **When someone leaves:** untick **Active**. Do not delete people; their name stays on the tickets they handled.
 - **Forgotten password:** open the person and use the link in the password line to set a new one. Changing a password automatically invalidates all existing active sessions on other devices.
 - **Sign out other sessions:** users can click "Sign out other sessions" on My Profile to revoke all other active sign-in sessions immediately.
+- **Password rules:** a new password must be at least **12 characters**, not a common password (such as `password1234`),
+  not only digits, and not too like the person's name or user name. This applies when you add a person, when you set a
+  new password for one, when people change their own, and in the user import. Existing passwords keep working until
+  they are changed. To change the minimum, set `PASSWORD_MIN_LENGTH` in the settings file (Docker: `.env`; Windows:
+  `diagtrack.conf`) and restart.
+- **Signed out when unused:** a person who has not used DiagTrack for **60 minutes** is signed out and sees a note on the
+  sign-in page, so a page left open on a shared or unlocked computer cannot be used by someone else. The page's own
+  automatic refreshes do not count as use. Everyone is signed out after 8 hours in any case. Set
+  `IDLE_TIMEOUT_MINUTES` to another number of minutes, or to `0` to turn this off, and restart.
 - **Too many wrong passwords:** after 5 wrong passwords in 15 minutes, sign-in for that user name pauses for 15
   minutes, and administrators get an alert. 20 wrong passwords from one computer pause that computer too. The
   **Sign-in** column on the Users list shows who is paused. To let someone in sooner: tick them, choose **Unlock

@@ -8,7 +8,7 @@ from unittest import mock
 
 from django.conf import settings
 from django.core.management import call_command
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -6022,3 +6022,127 @@ class LookupKeyMigrationTests(TransactionTestCase):
         self.assertEqual(rows["MIG-E0002"].aadhaar_key, lookup_hash("987654321098"))
         self.assertIsNone(rows["MIG-E0002"].pan_key)
         self.assertIsNone(rows["MIG-E0003"].aadhaar_key)
+
+
+class SignInRulesTests(TestCase):
+    """Password rules apply everywhere a password is set; idle people are signed out; live refreshes do not count."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = User.objects.create_user("ruleadmin", password="Strong-Admin-Pass-1", role=User.ADMIN,
+                                             is_staff=True, is_superuser=True)
+        cls.person = User.objects.create_user("ruleperson", password="Original-Pass-12345", role=User.REQUESTER,
+                                              first_name="Original")
+
+    def users_action(self, **data):
+        self.client.force_login(self.admin)
+        resp = self.client.post(reverse("masters_action", args=["users"]), data, follow=True)
+        return resp, [str(m) for m in resp.context["messages"]]
+
+    # --- the rules ---
+    def test_passwords_must_be_long_and_not_common_numeric_or_like_the_name(self):
+        from django.contrib.auth.password_validation import validate_password
+        from django.core.exceptions import ValidationError
+        who = User(username="priyasharma", first_name="Priya", last_name="Sharma")
+        for bad in ("Short1!x", "password1234", "123456789012", "priyasharma12", "qwertyuiop12"):
+            with self.assertRaises(ValidationError, msg=bad):
+                validate_password(bad, who)
+        validate_password("Tr4mline-Quiet-Orchard", who)
+
+    def test_an_administrator_cannot_add_a_user_with_a_weak_password(self):
+        _, msgs = self.users_action(**{"do": "add", "username": "newweak", "password": "weak", "first_name": "N",
+                                       "role": User.REQUESTER})
+        self.assertFalse(User.objects.filter(username="newweak").exists())
+        self.assertTrue(any("not accepted" in m for m in msgs))
+        self.users_action(**{"do": "add", "username": "newstrong", "password": "Tr4mline-Quiet-Orchard",
+                             "first_name": "N", "role": User.REQUESTER})
+        self.assertTrue(User.objects.filter(username="newstrong").exists())
+
+    def test_a_weak_reset_changes_nothing_and_a_strong_one_works(self):
+        _, msgs = self.users_action(**{"do": "edit", "id": self.person.pk, "first_name": "Changed",
+                                       "role": User.REQUESTER, "active": "on", "new_password": "12345678"})
+        self.person.refresh_from_db()
+        self.assertEqual(self.person.first_name, "Original")                          # nothing else was saved
+        self.assertTrue(self.person.check_password("Original-Pass-12345"))
+        self.assertTrue(any("Nothing was changed" in m for m in msgs))
+        self.users_action(**{"do": "edit", "id": self.person.pk, "first_name": "Changed", "role": User.REQUESTER,
+                             "active": "on", "new_password": "Tr4mline-Quiet-Orchard"})
+        self.person.refresh_from_db()
+        self.assertEqual(self.person.first_name, "Changed")
+        self.assertTrue(self.person.check_password("Tr4mline-Quiet-Orchard"))
+
+    def test_changing_your_own_password_shows_the_rule_and_enforces_it(self):
+        self.client.force_login(self.person)
+        page = self.client.get(reverse("password_change"))
+        self.assertContains(page, "At least 12 characters")
+        weak = self.client.post(reverse("password_change"), {
+            "old_password": "Original-Pass-12345", "new_password1": "shortpass1", "new_password2": "shortpass1"})
+        self.assertEqual(weak.status_code, 200)
+        self.assertTrue(weak.context["form"].errors)
+        ok = self.client.post(reverse("password_change"), {
+            "old_password": "Original-Pass-12345", "new_password1": "Tr4mline-Quiet-Orchard",
+            "new_password2": "Tr4mline-Quiet-Orchard"})
+        self.assertEqual(ok.status_code, 302)
+
+    def test_the_users_form_states_the_minimum(self):
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse("masters_hub") + "?tab=users"), "At least 12 characters")
+
+    # --- idle sign-out ---
+    def test_idle_people_are_signed_out_and_background_refreshes_do_not_keep_them_in(self):
+        from django.test import Client
+        c = Client()
+        c.force_login(self.person)
+        with mock.patch("tickets.middleware.time.time", return_value=1_000_000.0):
+            self.assertEqual(c.get(reverse("home")).status_code, 200)
+        with mock.patch("tickets.middleware.time.time", return_value=1_000_000.0 + 1800):
+            self.assertEqual(c.get("/api/live/?after=0").status_code, 200)            # a refresh the page makes alone
+        with mock.patch("tickets.middleware.time.time", return_value=1_000_000.0 + 3700):
+            resp = c.get(reverse("home"))
+            self.assertEqual(resp.status_code, 302)                                    # 60 minutes after real use
+            self.assertIn("/login/?idle=1&next=", resp["Location"])
+        self.assertEqual(c.get(reverse("home")).status_code, 302)                      # and really signed out
+
+    def test_real_use_keeps_people_signed_in_and_api_calls_get_401_once_idle(self):
+        from django.test import Client
+        c = Client()
+        c.force_login(self.person)
+        with mock.patch("tickets.middleware.time.time", return_value=2_000_000.0):
+            c.get(reverse("home"))
+        with mock.patch("tickets.middleware.time.time", return_value=2_000_000.0 + 3000):
+            c.get(reverse("home"))                                                     # used again at 50 minutes
+        with mock.patch("tickets.middleware.time.time", return_value=2_000_000.0 + 6000):
+            self.assertEqual(c.get(reverse("home")).status_code, 200)                  # 50 more minutes: still in
+        with mock.patch("tickets.middleware.time.time", return_value=2_000_000.0 + 6000 + 4000):
+            self.assertEqual(c.get("/api/live/?after=0").status_code, 401)
+
+    def test_a_posted_form_after_going_idle_returns_to_sign_in_without_a_next_address(self):
+        from django.test import Client
+        c = Client()
+        c.force_login(self.person)
+        with mock.patch("tickets.middleware.time.time", return_value=4_000_000.0):
+            c.get(reverse("home"))
+        with mock.patch("tickets.middleware.time.time", return_value=4_000_000.0 + 4000):
+            resp = c.post(reverse("password_change"), {"old_password": "x"})
+        self.assertEqual(resp["Location"], reverse("login") + "?idle=1")
+
+    @override_settings(IDLE_TIMEOUT_MINUTES=0)
+    def test_the_timeout_can_be_switched_off(self):
+        from django.test import Client
+        c = Client()
+        c.force_login(self.person)
+        with mock.patch("tickets.middleware.time.time", return_value=3_000_000.0):
+            c.get(reverse("home"))
+        with mock.patch("tickets.middleware.time.time", return_value=3_000_000.0 + 10 * 3600):
+            self.assertEqual(c.get(reverse("home")).status_code, 200)
+
+    def test_the_sign_in_page_explains_an_idle_sign_out(self):
+        self.assertContains(self.client.get(reverse("login") + "?idle=1"), "left unused for a while")
+
+    def test_passwords_made_for_imported_people_always_pass_the_rules(self):
+        from django.contrib.auth.password_validation import validate_password
+        from .bulk_import import _new_password
+        for _ in range(60):
+            validate_password(_new_password(), User(username="someone"))
+        with override_settings(PASSWORD_MIN_LENGTH=24):
+            self.assertGreaterEqual(len(_new_password()), 24)
