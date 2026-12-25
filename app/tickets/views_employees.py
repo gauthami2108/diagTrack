@@ -12,7 +12,7 @@ Records are never deleted, only marked inactive. Every open, change, reveal, exp
 """
 import io
 import re
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 from django import forms
@@ -570,3 +570,55 @@ def _log_setting(user, cfg):
         actor=user, label="Probation settings",
         text=f"Reminders {cfg.remind_days} days before; automatic switch "
              f"{'on, to ' + cfg.auto_status.name if cfg.auto_enabled and cfg.auto_status else 'off'}")
+
+
+# --------------------------------------------------------------------------
+# Activity across all employees
+# --------------------------------------------------------------------------
+ACTIVITY_SCOPES = [
+    ("", "Everything"),
+    ("changes", "Everything except records being opened"),
+    ("general", "Not about one person (imports, exports, settings)"),
+    ("reveals", "Salary and ID numbers shown"),
+    ("documents", "Documents opened or changed"),
+    ("letters", "Letters"),
+    ("probation", "Probation"),
+]
+
+
+@manager
+def employee_activity(request):
+    """Everything done in Employee records, newest first. Imports and exports belong to no one employee, so
+    this is the only place they can be seen together with the rest."""
+    g = request.GET
+    qs = EmployeeLog.objects.select_related("actor", "employee")
+    scope = g.get("scope", "")
+    if scope == "changes":
+        qs = qs.exclude(text="Opened the record")
+    elif scope == "general":
+        qs = qs.filter(employee__isnull=True)
+    elif scope == "reveals":
+        qs = qs.filter(text__startswith="Revealed")
+    elif scope == "documents":
+        qs = qs.filter(text__icontains="document")
+    elif scope == "letters":
+        qs = qs.filter(text__icontains="letter")
+    elif scope == "probation":
+        qs = qs.filter(Q(text__icontains="probation") | Q(text__icontains="regularization"))
+    if g.get("who", "").isdigit():
+        qs = qs.filter(actor_id=int(g["who"]))
+    q = g.get("q", "").strip()
+    if q:
+        qs = qs.filter(Q(text__icontains=q) | Q(label__icontains=q))
+    for key, field in (("from", "at__date__gte"), ("to", "at__date__lte")):
+        try:
+            qs = qs.filter(**{field: datetime.strptime(g.get(key, ""), "%Y-%m-%d").date()})
+        except ValueError:
+            pass
+    page = Paginator(qs, 50).get_page(g.get("page"))
+    from .models import User
+    people = User.objects.filter(pk__in=EmployeeLog.objects.exclude(actor=None).values("actor")).order_by(
+        "first_name", "username")
+    return render(request, "employee_activity.html", {
+        "page": page, "scopes": ACTIVITY_SCOPES, "people": people, "f": g,
+        "query": "&".join(f"{k}={v}" for k, v in g.items() if k != "page" and v)})

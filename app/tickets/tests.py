@@ -6146,3 +6146,100 @@ class SignInRulesTests(TestCase):
             validate_password(_new_password(), User(username="someone"))
         with override_settings(PASSWORD_MIN_LENGTH=24):
             self.assertGreaterEqual(len(_new_password()), 24)
+
+
+class EmployeeActivityTests(Base):
+    """The activity page: imports and exports show up, filters work, and only people with Manage access see it."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from .models import Employee, EmployeeOption
+        mk = lambda u, **kw: User.objects.create_user(u, password="Demo@12345", role=kw.pop("role", User.REQUESTER),
+                                                      first_name=u.title(), **kw)
+        cls.hr = mk("achr", employee_access="manage")
+        cls.hr2 = mk("achr2", employee_access="manage")
+        cls.viewer = mk("acview", employee_access="view")
+        cls.boss = mk("acboss", role=User.MANAGEMENT, employee_access="view")
+        o = EmployeeOption.objects
+        dept, _ = o.get_or_create(kind="department", name="Accounts")
+        pos, _ = o.get_or_create(kind="position", name="Accountant")
+        cls.emp = Employee.objects.create(
+            employee_id=Employee.next_id(cls.kkp), first_name="Lakshmi", last_name="Rao", gender="Female",
+            department=dept, position=pos, date_hired=date(2026, 1, 1), status=o.get(kind="status", name="Probation"),
+            work_location=cls.kkp, salary="600000.00", aadhaar="123456789012")
+
+    def rows(self, query=""):
+        self.client.force_login(self.hr)
+        return self.client.get(reverse("employee_activity") + query).context["page"].object_list
+
+    def test_only_people_with_manage_access_see_the_page_and_the_link(self):
+        for user in (self.viewer, self.boss, self.req):
+            self.client.force_login(user)
+            self.assertEqual(self.client.get(reverse("employee_activity")).status_code, 403)
+        self.client.force_login(self.hr)
+        self.assertContains(self.client.get(reverse("employee_list")), reverse("employee_activity"))
+        self.client.force_login(self.boss)
+        self.assertNotContains(self.client.get(reverse("employee_list")), reverse("employee_activity"))
+
+    def test_real_actions_appear_including_exports_that_belong_to_no_one_employee(self):
+        self.client.force_login(self.hr)
+        self.client.get(reverse("employee_detail", args=[self.emp.pk]))                       # opened
+        self.client.get(reverse("employee_detail", args=[self.emp.pk]) + "?reveal=1")        # revealed
+        self.client.get(reverse("employee_export"))                                           # exported
+        texts = [l.text for l in self.rows()]
+        self.assertTrue(any(t == "Opened the record" for t in texts))
+        self.assertTrue(any(t.startswith("Revealed") for t in texts))
+        self.assertTrue(any(t.startswith("Exported") for t in texts))
+        general = [l for l in self.rows("?scope=general")]
+        self.assertEqual(len(general), 1)
+        self.assertTrue(general[0].text.startswith("Exported"))
+        self.assertEqual([l.text for l in self.rows("?scope=reveals")], ["Revealed salary and ID numbers"])
+
+    def test_imports_show_in_the_general_scope(self):
+        import io
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from openpyxl import Workbook
+        from . import employee_import as imp
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Employees"
+        heads = [h for h, *_ in imp.COLUMNS]
+        ws.append(heads)
+        row = {"First name": "New", "Last name": "Person", "Gender": "Female", "Aadhaar number": "555566667777",
+               "Department": "Accounts", "Position": "Accountant", "Date hired": "01/02/2026",
+               "Employment status": "Probation", "Work location": self.kkp.code}
+        ws.append([row.get(h, "") for h in heads])
+        buf = io.BytesIO()
+        wb.save(buf)
+        self.client.force_login(self.hr)
+        step = self.client.post(reverse("employee_import"), {"step": "check", "file": SimpleUploadedFile("e.xlsx", buf.getvalue())})
+        self.client.post(reverse("employee_import"), {"step": "import", "token": step.context["token"]})
+        general = [l.text for l in self.rows("?scope=general")]
+        self.assertTrue(any(t.startswith("Excel import: 1 added") for t in general))
+
+    def test_filters_by_person_text_date_and_hiding_openings(self):
+        from datetime import datetime, timezone as tz
+        from .models import EmployeeLog
+        EmployeeLog.objects.create(employee=self.emp, actor=self.hr, label="Lakshmi Rao", text="Opened the record")
+        EmployeeLog.objects.create(employee=self.emp, actor=self.hr2, label="Lakshmi Rao", text="Mobile: none → 9000000000")
+        old = EmployeeLog.objects.create(employee=self.emp, actor=self.hr, label="Lakshmi Rao",
+                                         text="Issued appointment letter KKP/APT/2026/0001")
+        EmployeeLog.objects.filter(pk=old.pk).update(at=datetime(2026, 3, 1, 10, 0, tzinfo=tz.utc))
+        self.assertEqual(len(self.rows()), 3)
+        self.assertEqual([l.text for l in self.rows(f"?who={self.hr2.pk}")], ["Mobile: none → 9000000000"])
+        self.assertEqual(len(self.rows("?scope=changes")), 2)
+        self.assertEqual(len(self.rows("?scope=letters")), 1)
+        self.assertEqual(len(self.rows("?q=mobile")), 1)
+        self.assertEqual([l.pk for l in self.rows("?from=2026-02-01&to=2026-04-01")], [old.pk])
+        self.assertEqual(len(self.rows("?from=not-a-date")), 3)                  # a bad date is ignored, not an error
+
+    def test_the_page_is_paged_and_renders(self):
+        from .models import EmployeeLog
+        for i in range(120):
+            EmployeeLog.objects.create(employee=self.emp, actor=self.hr, label="x", text=f"Change {i}")
+        self.client.force_login(self.hr)
+        page = self.client.get(reverse("employee_activity"))
+        self.assertEqual(len(page.context["page"].object_list), 50)
+        self.assertEqual(page.context["page"].paginator.num_pages, 3)
+        self.assertEqual(self.client.get(reverse("employee_activity") + "?page=3").status_code, 200)

@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}Employee records activity{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Employee records activity</h1>
+  <p class="sub">Every opening, change, reveal, export, import, document and letter, newest first. The log never holds salary or ID numbers.</p></div>
+  <div class="head-actions"><a class="btn" href="{% url 'employee_list' %}">Employee records</a></div></div>
+<form class="filters" method="get" data-autosubmit>
+  <select name="scope" aria-label="What">{% for v, l in scopes %}<option value="{{ v }}" {% if f.scope == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+  <select name="who" aria-label="Who"><option value="">Anyone</option>{% for u in people %}<option value="{{ u.pk }}" {% if f.who == u.pk|stringformat:"s" %}selected{% endif %}>{{ u.display_name }}</option>{% endfor %}</select>
+  <input type="search" name="q" value="{{ f.q }}" placeholder="Search the text or the employee" aria-label="Search">
+  <input type="date" name="from" value="{{ f.from }}" aria-label="From"><input type="date" name="to" value="{{ f.to }}" aria-label="To">
+  <a class="link-quiet" href="{% url 'employee_activity' %}">Clear</a></form>
+<div class="table-wrap"><table class="table"><thead><tr><th>When</th><th>Who</th><th>Employee</th><th>What</th></tr></thead><tbody>
+{% for l in page.object_list %}<tr><td>{{ l.at|date:"d M Y, H:i" }}</td><td>{{ l.actor.display_name|default:"Automatic" }}</td>
+  <td>{% if l.employee_id %}<a href="{% url 'employee_detail' l.employee_id %}">{{ l.label }}</a>{% else %}{{ l.label|default:"-" }}{% endif %}</td><td>{{ l.text }}</td></tr>
+{% empty %}<tr><td colspan="4" class="muted">Nothing matches.</td></tr>{% endfor %}</tbody></table></div>
+<div class="pagination" style="display:flex; justify-content:center; gap:.5rem; margin-top:1rem">
+  {% if page.has_previous %}<a class="btn btn-s" href="?{{ query }}&page={{ page.previous_page_number }}">Previous</a>{% endif %}<span class="muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>{% if page.has_next %}<a class="btn btn-s" href="?{{ query }}&page={{ page.next_page_number }}">Next</a>{% endif %}</div>
+{% endblock %}

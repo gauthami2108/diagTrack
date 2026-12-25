@@ -541,6 +541,14 @@ does watch for probations that have ended and not been dealt with.
    example Confirmed); issuing the letter then sets it and sets the regularization date to the "confirmed with effect
    from" date, and both are written to the activity log. Untick it to issue the letter without changing the record.
 
+**Activity across everyone.** *Employee records, Activity* (for administrators and people with Manage access) lists everything
+done in Employee records, newest first: records opened, changed, revealed, exported, imported, documents and letters,
+and the probation settings. Exports and Excel imports belong to no single employee, so this is where you see who
+exported or imported what, and when. Narrow it with the filters: **Everything except records being opened**, **Not about
+one person** (imports, exports, settings), **Salary and ID numbers shown**, documents, letters or probation; choose a
+person or dates; or search the text. Automatic changes (for example the probation switch) show as *Automatic*. The log
+never holds salary or ID numbers.
+
 **Activity.** Each employee's page shows people with Manage access who opened or changed it, what changed, when it was
 revealed, exported or a document opened. The log lists the names of the fields that changed but never salary or ID numbers.
 
