@@ -185,7 +185,7 @@ continues there as before. Nothing on the old server was changed.
 ## 11. Centralized Observability & Prometheus Metrics
 
 DiagTrack provides a Prometheus-compatible metrics endpoint at `/metrics`.
-- **Authentication**: Accessible to authenticated staff or monitoring scrapers configured with session/admin credentials.
+- **Authentication**: signed-in administrators, or a monitoring tool that sends the header `Authorization: Bearer <token>`. Set `METRICS_TOKEN=<a long random value>` in the settings file (`.env` for Docker, `diagtrack.conf` on Windows) and restart DiagTrack. Without a token only administrators can open it.
 - **Metrics exported**:
   - `diagtrack_tickets_total{status="..."}`: Total tickets categorized by status.
   - `diagtrack_tickets_sla_breached_total`: Count of tickets with breached response or resolution SLA.
@@ -193,7 +193,7 @@ DiagTrack provides a Prometheus-compatible metrics endpoint at `/metrics`.
   - `diagtrack_worker_heartbeat_timestamp`: UNIX timestamp of the latest worker execution.
   - `diagtrack_backup_status_healthy`: Status indicator for backup jobs.
 
-To scrape with Prometheus, add a scrape job pointing to `http://<server-ip>:<port>/metrics`.
+To scrape with Prometheus, add a scrape job pointing to `http://<server-ip>:<port>/metrics`, with the token under `authorization: {credentials: <token>}`.
 
 ## 12. Native Windows HTTPS Setup
 

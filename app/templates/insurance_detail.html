@@ -58,7 +58,7 @@
     </section>
 
     {% if past_terms %}<section class="panel"><header><h2>All terms of this cover</h2><a class="btn btn-ghost btn-s" href="{% url 'insurance_history' %}?q={{ p.policy_number|urlencode }}">History</a></header>
-      <ul class="plain">{% for t in past_terms %}<li><a href="{% url 'insurance_detail' t.pk %}">{{ t.start_date|date:"d M Y" }} to {{ t.expiry_date|date:"d M Y" }}</a>, {{ t.insurer }} {{ t.policy_number }}
+      <ul class="plain">{% for t in past_terms %}<li><a href="{% url 'insurance_detail' t.pk %}">{{ t.start_date|date:"d M Y" }} to {{ t.expiry_date|date:"d M Y" }}</a>, {{ t.insurer }} {{ t.policy_number }}{% if t.covers %} · {{ t.covers }}{% endif %}
         {% include "_ins_status.html" with p=t %}{% if t.gap %} <small class="warn-text">{{ t.gap }}</small>{% endif %}</li>{% endfor %}</ul>
     </section>{% endif %}
 
