@@ -702,7 +702,6 @@ import shutil as _shutil
 import tempfile as _tempfile
 from pathlib import Path as _Path
 
-from django.test import TransactionTestCase, override_settings
 
 from . import crypto as _crypto
 from . import state as _state
@@ -1334,8 +1333,14 @@ class Phase3Tests(Base):
         self.assertEqual(content.count(": keep-alive"), 25)
         self.assertEqual(sleep.call_count, 25)
 
+    @override_settings(METRICS_TOKEN="scrape-me")
     def test_prometheus_metrics_endpoint(self):
-        resp = self.client.get(reverse("metrics"))
+        self.assertEqual(self.client.get(reverse("metrics")).status_code, 403)
+        self.assertEqual(self.client.get(reverse("metrics"), HTTP_AUTHORIZATION="Bearer wrong").status_code, 403)
+        self.client.force_login(self.req)
+        self.assertEqual(self.client.get(reverse("metrics")).status_code, 403)
+        self.client.logout()
+        resp = self.client.get(reverse("metrics"), HTTP_AUTHORIZATION="Bearer scrape-me")
         self.assertEqual(resp.status_code, 200)
         self.assertIn("text/plain", resp["Content-Type"])
         body = resp.content.decode()
@@ -1968,6 +1973,22 @@ class InsuranceTests(Base):
         self.assertIn("earlier", form.context["form"].fields)
         self.assertEqual(self.client.get(reverse("insurance_history_export")).status_code, 200)
         self.assertTrue(other.pk)
+
+    def test_different_items_under_one_cover_type_are_separate_series(self):
+        usg = self.policy([self.kkp], days=332, number="U1", covers="Ultrasound scanner")
+        ct = self.policy([self.kkp], days=335, number="C1", covers="CT scan equipment")
+        self.client.force_login(self.admin)
+        for p in (usg, ct):
+            self.assertNotContains(self.client.get(reverse("insurance_detail", args=[p.pk])), "Overlaps the term before")
+        self.policy([self.kkp], days=340, number="U2", covers="ultrasound  SCANNER")  # same item: still flagged
+        self.assertContains(self.client.get(reverse("insurance_detail", args=[usg.pk])), "Overlaps the term before")
+
+    def test_archived_earlier_policy_stays_selectable(self):
+        old = self.policy([self.kkp], days=-10, number="OLD1", archived_at=timezone.now())
+        new = self.policy([self.kkp], days=355, number="NEW1", renewed_from=old)
+        self.client.force_login(self.admin)
+        form = self.client.get(reverse("insurance_edit", args=[new.pk])).context["form"]
+        self.assertIn(old, form.fields["earlier"].queryset)
 
     def test_activity_page_scope_filters_and_export(self):
         import io
@@ -3285,6 +3306,13 @@ class InsuranceGridTests(Base):
             start_date=self.today - timedelta(days=300), expiry_date=self.today + timedelta(days=days), **kw)
         p.centres.set(centres)
         return p
+
+    def test_a_current_item_does_not_hide_a_lapsed_one(self):
+        lapsed = self.policy("Fire", [self.kkp], -5, covers="Ultrasound scanner")
+        self.policy("Fire", [self.kkp], 300, covers="CT scanner")
+        row = next(r for r in self.grid().context["gap_rows"] if r["centre"] == self.kkp)
+        cell = next(c for c in row["cells"] if c["type"] == self.types["Fire"])
+        self.assertEqual((cell["state"], cell["policy"]), ("expired", lapsed))
 
     def grid(self, user=None, **params):
         self.client.force_login(user or self.admin)
@@ -5630,7 +5658,7 @@ class ProbationTests(Base):
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
-        from .models import Employee, EmployeeOption, EmployeeSettings, LetterSetup
+        from .models import Employee, EmployeeOption, LetterSetup
         mk = lambda u, **kw: User.objects.create_user(u, password="Demo@12345", role=kw.pop("role", User.REQUESTER),
                                                       first_name=u.title(), **kw)
         cls.hr = mk("phr", employee_access="manage")
@@ -5778,7 +5806,6 @@ class ProbationTests(Base):
         self.assertEqual((cfg.remind_days, cfg.auto_enabled, cfg.auto_status), (10, True, self.conf))
 
     def test_a_status_can_be_marked_as_a_probation_status(self):
-        from .models import EmployeeOption
         self.client.force_login(self.hr)
         self.client.post(reverse("employee_options"), {"do": "probation", "kind": "status", "id": self.conf.pk})
         self.conf.refresh_from_db()

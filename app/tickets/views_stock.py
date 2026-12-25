@@ -7,7 +7,7 @@ entries (see stock.take_stock). Balances come from the ledger, so a deleted or c
   enter         centre users see their own centres' stock and history only
 Low or negative stock is a warning, never a block.
 """
-from datetime import date, datetime
+from datetime import datetime
 from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
@@ -15,10 +15,9 @@ from django.core.paginator import Paginator
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
-from django.views.decorators.http import require_POST
 
 from . import stock
-from .models import Centre, ConsumptionCentre, ConsumptionLog, StockItem, StockMove
+from .models import ConsumptionCentre, StockItem, StockMove
 from .views import role_required
 from .views_consumption import _entry_centres, _log
 

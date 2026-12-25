@@ -370,7 +370,7 @@ a record deleted for good are shown to administrators. Nothing is ever purged fr
 
 **History tab.** Insurance > History shows every term of each cover (or each licence, with the Licences switch) in date order:
 dates, insurer or issuer, number and status, with the money columns only for people who may see money. Terms belong together when
-one renewed the other, or when they have the same cover type and the same centres (licences: the same name). Renewed and
+one renewed the other, or when they have the same cover type, centres, "Covers" text and linked machines (licences: the same name). The Coverage grid tells items apart the same way and shows the one that runs out first. Renewed and
 archived terms stay in it (archived ones only for people with Manage access). A term that starts more than a day after the one
 before ends is flagged as a gap, and one that starts before the earlier one ends as an overlap. Each policy and licence page
 has an "All terms" panel. Excel on the History tab downloads the whole history, archived terms included. For a policy or

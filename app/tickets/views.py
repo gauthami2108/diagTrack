@@ -1,5 +1,6 @@
 import re
 import csv
+import hmac
 import json
 import time
 from datetime import datetime, timedelta
@@ -1290,7 +1291,13 @@ def api_live_stream(request):
 
 
 def metrics_view(request):
-    """Prometheus-compatible metrics endpoint for system observability."""
+    """Prometheus-compatible metrics endpoint. For a signed-in administrator, or a scraper sending
+    "Authorization: Bearer <METRICS_TOKEN>"."""
+    token = dj_settings.METRICS_TOKEN
+    sent = request.headers.get("Authorization", "")
+    by_token = bool(token) and hmac.compare_digest(sent.encode(), f"Bearer {token}".encode())
+    if not (by_token or (request.user.is_authenticated and request.user.is_admin)):
+        return HttpResponse("Not allowed.\n", status=403, content_type="text/plain")
     now = timezone.now()
 
     lines = []

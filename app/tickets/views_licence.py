@@ -65,7 +65,7 @@ class LicenceForm(forms.ModelForm):
         if not self.instance.pk:
             del self.fields["closed"]
         else:
-            others = Licence.objects.filter(archived_at__isnull=True)\
+            others = Licence.objects.filter(Q(archived_at__isnull=True) | Q(pk=self.instance.renewed_from_id))\
                 .exclude(pk__in=history.descendants(self.instance) | {self.instance.pk}).order_by("name", "-issued_on")
             self.fields["earlier"] = forms.ModelChoiceField(
                 others, required=False, initial=self.instance.renewed_from_id, label="Earlier licence this one continues",

@@ -69,7 +69,7 @@
 {% endif %}
 
 {% elif tab == 'gaps' %}
-<p class="sub tab-intro">Which centres have which cover. The columns are the types marked <b>expected at every centre</b>{% if can_admin %} on the Cover types tab{% endif %}. A policy for all centres counts for every centre. <span class="legend"><span class="ins-chip ins-active">Until date</span> current cover, <span class="ins-chip ins-expiring">Soon</span> expiring, <span class="ins-chip ins-expired">Missing</span> none or expired.</span> A machine counts as linked when it is listed on a current policy, or when a current policy is ticked <b>covers every machine</b> for its centre.</p>
+<p class="sub tab-intro">Which centres have which cover. The columns are the types marked <b>expected at every centre</b>{% if can_admin %} on the Cover types tab{% endif %}. A policy for all centres counts for every centre. Where a type has policies for different items, the cell shows the one that runs out first. <span class="legend"><span class="ins-chip ins-active">Until date</span> current cover, <span class="ins-chip ins-expiring">Soon</span> expiring, <span class="ins-chip ins-expired">Missing</span> none or expired.</span> A machine counts as linked when it is listed on a current policy, or when a current policy is ticked <b>covers every machine</b> for its centre.</p>
 {% if gap_rows and gap_types %}
 <div class="table-wrap"><table class="table grid-table">
   <thead><tr><th>Centre</th>{% for t in gap_types %}<th>{{ t.name }}</th>{% endfor %}<th>Machines not linked</th></tr></thead>

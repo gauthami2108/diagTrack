@@ -1,7 +1,7 @@
 """Series of policies and licences: every term of the same cover (or the same licence) in date order.
 
 Two records belong to one series when one was made by renewing the other (renewed_from), or when they have the same cover
-type and the same centres (policies) or the same name (licences). Archived and renewed records stay in the series, so the
+type, centres, "covers" text and linked machines (policies) or the same name (licences). Archived and renewed records stay in the series, so the
 whole story of a cover is in one place. Gaps and overlaps between neighbouring terms are flagged."""
 from collections import defaultdict
 
@@ -51,9 +51,15 @@ def build_series(items, key, start, end, parent_id):
     return out
 
 
+def item_key(p):
+    """What a policy insures: its "covers" text and linked machines."""
+    return (" ".join(p.covers.lower().split()), frozenset(m.pk for m in p.equipment.all()))
+
+
 def policy_series(policies):
     def key(p):
-        return (p.cover_type_id, frozenset(c.pk for c in p.centres.all()))
+        # What is insured matters: two machines under one cover type are two covers, not two terms of one.
+        return (p.cover_type_id, frozenset(c.pk for c in p.centres.all()), item_key(p))
     return build_series(list(policies), key, lambda p: p.start_date, lambda p: p.expiry_date, lambda p: p.renewed_from_id)
 
 

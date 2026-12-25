@@ -14,14 +14,14 @@ Only administrators change the form layout (Setup).
 """
 import io
 from collections import defaultdict
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal, InvalidOperation
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import Q, Sum
+from django.db.models import Sum
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -29,7 +29,7 @@ from django.views.decorators.http import require_POST
 
 from . import stock
 from .models import (Centre, ConsumptionCentre, ConsumptionEntry, ConsumptionLog, ConsumptionModality,
-                     ConsumptionRow, ConsumptionSection, ConsumptionValue, StockItem, User)
+                     ConsumptionRow, ConsumptionSection, ConsumptionValue, StockItem)
 from .views import admin_only, role_required
 
 MAX_CELL = Decimal("100000")  # no single figure on the form is larger than this; bigger is a typing slip

@@ -173,7 +173,9 @@ class PolicyForm(forms.ModelForm):
             del self.fields["sum_insured"], self.fields["premium"]
         if self.instance.pk:
             from . import history
-            others = InsurancePolicy.objects.filter(cover_type_id=self.instance.cover_type_id, archived_at__isnull=True)\
+            # The policy already linked stays in the list even if archived, or saving the form would drop the link.
+            others = InsurancePolicy.objects.filter(Q(cover_type_id=self.instance.cover_type_id, archived_at__isnull=True)
+                                                    | Q(pk=self.instance.renewed_from_id))\
                 .exclude(pk__in=history.descendants(self.instance) | {self.instance.pk}).order_by("-start_date")
             self.fields["earlier"] = forms.ModelChoiceField(
                 others, required=False, initial=self.instance.renewed_from_id, label="Earlier policy this one continues",
@@ -492,9 +494,10 @@ def _gaps(user, centres, cfg):
     today = timezone.localdate()
     types = list(InsuranceCoverType.objects.filter(core=True, active=True))
     live = list(InsurancePolicy.objects.filter(cancelled=False, renewed=False, archived_at__isnull=True)
-                .select_related("cover_type").prefetch_related("centres"))
+                .select_related("cover_type").prefetch_related("centres", "equipment"))
     for p in live:
         p.centre_ids = {c.pk for c in p.centres.all()}
+        p.item = history.item_key(p)
     visible = set(_scoped(user).values_list("pk", flat=True))
     linked = covered_machine_ids(today)
     machines = {}
@@ -504,11 +507,14 @@ def _gaps(user, centres, cfg):
     for c in centres:
         cells = []
         for t in types:
-            best = None
+            # For each insured item take the policy that runs longest, then show the item that runs out first:
+            # a current policy on one machine must not hide a lapsed policy on another.
+            latest = {}
             for p in live:
                 if p.cover_type_id == t.pk and (not p.centre_ids or c.pk in p.centre_ids):
-                    if best is None or p.expiry_date > best.expiry_date:
-                        best = p
+                    if p.item not in latest or p.expiry_date > latest[p.item].expiry_date:
+                        latest[p.item] = p
+            best = min(latest.values(), key=lambda p: p.expiry_date, default=None)
             state = best.status_on(today, _soon(best, cfg)) if best else "none"
             if state in ("none", "expired"):
                 gaps += 1
@@ -736,7 +742,7 @@ def insurance_detail(request, pk):
     p.status = p.status_on(today, _soon(p, cfg))
     p.days_left = (p.expiry_date - today).days
     arch = None if request.user.can_manage_insurance else False
-    terms = history.series_for(p, _scoped(request.user, archived=arch).prefetch_related("centres"), history.policy_series,
+    terms = history.series_for(p, _scoped(request.user, archived=arch).prefetch_related("centres", "equipment"), history.policy_series,
                                {"cover_type_id": p.cover_type_id})
     for t in terms:
         t.status = t.status_on(today, _soon(t, cfg))
@@ -1390,7 +1396,7 @@ def _history_data(request):
     arch = None if user.can_manage_insurance else False
     out = []
     if kind == "insurance":
-        qs = _scoped(user, archived=arch).select_related("cover_type", "renewed_from").prefetch_related("centres")
+        qs = _scoped(user, archived=arch).select_related("cover_type", "renewed_from").prefetch_related("centres", "equipment")
         for terms in history.policy_series(qs):
             for p in terms:
                 p.status = p.status_on(today, _soon(p, cfg))

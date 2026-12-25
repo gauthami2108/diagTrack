@@ -20,7 +20,6 @@ from datetime import date, datetime
 from decimal import Decimal
 
 from django.db import transaction
-from django.db.models import Q
 
 from .models import Centre, Employee, EmployeeLog, EmployeeOption
 
