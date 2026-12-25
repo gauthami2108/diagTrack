@@ -702,7 +702,6 @@ import shutil as _shutil
 import tempfile as _tempfile
 from pathlib import Path as _Path
 
-from django.test import TransactionTestCase, override_settings
 
 from . import crypto as _crypto
 from . import state as _state
@@ -5659,7 +5658,7 @@ class ProbationTests(Base):
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
-        from .models import Employee, EmployeeOption, EmployeeSettings, LetterSetup
+        from .models import Employee, EmployeeOption, LetterSetup
         mk = lambda u, **kw: User.objects.create_user(u, password="Demo@12345", role=kw.pop("role", User.REQUESTER),
                                                       first_name=u.title(), **kw)
         cls.hr = mk("phr", employee_access="manage")
@@ -5807,7 +5806,6 @@ class ProbationTests(Base):
         self.assertEqual((cfg.remind_days, cfg.auto_enabled, cfg.auto_status), (10, True, self.conf))
 
     def test_a_status_can_be_marked_as_a_probation_status(self):
-        from .models import EmployeeOption
         self.client.force_login(self.hr)
         self.client.post(reverse("employee_options"), {"do": "probation", "kind": "status", "id": self.conf.pk})
         self.conf.refresh_from_db()
