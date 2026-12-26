@@ -5859,7 +5859,9 @@ class ProbationTests(Base):
     # --- the worker ---
     def test_the_worker_runs_the_checks_once_a_day(self):
         from . import worker
-        with mock.patch("tickets.employee_probation.probation_checks", return_value=(0, 0)) as m:
+        # round() drops old database connections, which would close the one holding this test's transaction
+        with mock.patch("tickets.employee_probation.probation_checks", return_value=(0, 0)) as m, \
+                mock.patch("tickets.worker.close_old_connections"):
             w = worker.Worker()
             w.round()
             w.round()

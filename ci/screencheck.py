@@ -167,6 +167,9 @@ def check(sync_playwright, base, fill):
                 ctx = browser.new_context(viewport={"width": width, "height": height}, color_scheme=scheme,
                                           reduced_motion="reduce")
                 page = ctx.new_page()
+                # The live alert stream stays open for about 50 seconds, so "networkidle" would never be reached.
+                # Without EventSource the screens fall back to polling every 15 seconds.
+                page.add_init_script("window.EventSource = undefined")
                 errors = []
                 page.on("pageerror", lambda e: errors.append(f"JavaScript error: {str(e)[:160]}"))
                 page.on("response", lambda r: errors.append(f"HTTP {r.status} for {r.url[len(base):][:80]}")
