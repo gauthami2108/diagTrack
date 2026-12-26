@@ -17,6 +17,7 @@ Faults it finds:
 """
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -185,7 +186,8 @@ def check(sync_playwright, base, fill):
                     page.goto(base + url)
                     page.wait_for_load_state("networkidle")
                     info = page.evaluate(PROBE)
-                    name = f"{role}_{view}_{url.strip('/').replace('/', '_') or 'home'}.png"
+                    # some addresses contain "?", which GitHub does not accept in the name of an uploaded file
+                    name = f"{role}_{view}_{re.sub(r'[^A-Za-z0-9._=-]+', '_', url.strip('/')) or 'home'}.png"
                     page.screenshot(path=str(OUT / "shots" / name), full_page=True)
                     faults = list(dict.fromkeys(errors))
                     if (url, view) not in ALLOWED:
