@@ -90,6 +90,26 @@ remove the old folders once the new ones hold a month of backups.
 **Move in** option with a recent full copy. Sign in and look at a few tickets and photos. A backup that has never been
 restored somewhere else has not been proven.
 
+**Restore drill checklist.** Do it every three months and after any big change (a new version, a new server). Copy the lines
+into your own record and tick them. The drill proves three things the automatic monthly test cannot: that the files and
+the secret key come back, that a person can really sign in, and that nothing sensitive was lost.
+
+| # | Step | What good looks like |
+| --- | --- | --- |
+| 1 | Note the date, who is doing it, the version of DiagTrack, and which backup you will use | Write it down before you start |
+| 2 | On the spare computer install the **same version**, then use setup's **Move in** with a recent full copy and the passphrase from the recovery sheet | It finishes without an error code. If you do not have the passphrase, stop: that is the finding |
+| 3 | Sign in as an administrator | The home page opens |
+| 4 | Open a recent ticket with a photo | The ticket and the photo both open |
+| 5 | Employee records: open an employee, press **Show salary and ID numbers** | The salary and Aadhaar appear as readable numbers. If they show as unreadable text, the secret key did not come back: the backup is incomplete |
+| 6 | Open a scanned document of an employee, and download an issued letter as PDF and as Word | Both open and look right |
+| 7 | Daily consumption, Stock: compare a few balances and the latest daily entry with the live system | The same figures |
+| 8 | Insurance: open a policy with documents | It and its documents open |
+| 9 | Settings and health | No red items other than the ones that belong to a copy (for example, email and SMS are not set up there) |
+| 10 | Write down how long it took and anything that surprised you | The time tells you how long a real recovery would take |
+| 11 | **Erase the spare computer's copy.** It holds real personal data (Aadhaar numbers, salaries, documents). Uninstall DiagTrack with its data, delete the backup copy you restored from, and empty the recycle bin; or format the drive | Nothing with personal data is left on a computer that is not protected as the live server is |
+
+If any step fails, the backup is not trustworthy yet. Fix that before anything else, and repeat the drill.
+
 ## 5. When something is wrong
 
 | What you see | Likely cause | What to do |

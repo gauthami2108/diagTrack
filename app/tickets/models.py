@@ -1199,6 +1199,8 @@ class Employee(models.Model):
     state = models.CharField("state or province", max_length=80, blank=True)
     pin_code = models.CharField("PIN or zip code", max_length=10, blank=True)
 
+    erased_on = models.DateField(null=True, blank=True, editable=False,
+                                 help_text="The day the personal details were erased after the retention period.")
     probation_alert_for = models.DateField(null=True, blank=True, editable=False)
     probation_alert_stage = models.PositiveSmallIntegerField(default=0, editable=False)
 
@@ -1541,6 +1543,9 @@ class EmployeeSettings(models.Model):
         default=False, help_text="On the regularization date, change the status of people still on probation.")
     auto_status = models.ForeignKey(EmployeeOption, null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
                                     limit_choices_to={"kind": "status"})
+    retention_years = models.PositiveSmallIntegerField(
+        null=True, blank=True, help_text="Keep the personal details of an inactive employee this many years after "
+                                         "they left. Empty means no limit.")
 
     @classmethod
     def get(cls):

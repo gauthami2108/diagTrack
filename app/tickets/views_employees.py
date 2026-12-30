@@ -25,9 +25,10 @@ from django.utils.safestring import mark_safe
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
+from . import employee_retention as retention
 from .crypto import lookup_hash
 from .models import Centre, Employee, EmployeeDocument, EmployeeLog, EmployeeOption, EmployeeSettings
-from .views import _safe, role_required
+from .views import _safe, admin_only, role_required
 from .views_insurance import serve_document
 
 viewer = role_required(lambda u: u.can_view_employees)
@@ -186,9 +187,11 @@ def employee_list(request):
     shows = [("active", "Active"), ("inactive", "Inactive"), ("all", "Everyone")]
     if sees_all:
         shows.insert(1, ("probation", "Probation overdue"))
+    years = EmployeeSettings.get().retention_years if request.user.is_admin else None
     return render(request, "employees.html", {
         "page": page, "q": q, "show": show if (sees_all or show != "probation") else "active", "shows": shows,
         "can_manage": request.user.can_manage_employees, "sees_all": sees_all,
+        "is_admin": request.user.is_admin, "retention_due": retention.due(years).count() if years else None,
     })
 
 
@@ -208,6 +211,7 @@ def employee_detail(request, pk):
     _log(emp, request.user, "Revealed salary and ID numbers" if reveal else "Opened the record")
     left = emp.probation_days_left if request.user.can_manage_employees else None
     ctx = {"e": emp, "full": full, "reveal": reveal, "can_manage": request.user.can_manage_employees,
+           "is_admin": request.user.is_admin,
            "probation_left": left,
            "probation_note": (left is not None and left <= EmployeeSettings.get().remind_days),
            "probation_abs": abs(left) if left is not None else None,
@@ -264,6 +268,10 @@ def _form_page(request, form, emp, problems):
 
 def _handle(request, emp):
     new = emp is None
+    if emp is not None and emp.erased_on:
+        messages.error(request, "This record's personal details were erased, so it cannot be edited. "
+                                "If the person returns, add them as a new employee.")
+        return redirect("employee_detail", emp.pk)
     form = EmployeeForm(request.POST or None, instance=emp)
     problems = []
     if request.method == "POST":
@@ -317,6 +325,10 @@ def employee_edit(request, pk):
 @require_POST
 def employee_active(request, pk):
     emp = _get(pk)
+    if emp.erased_on and not emp.active:
+        messages.error(request, "This record's personal details were erased, so it cannot be made active again. "
+                                "If the person returns, add them as a new employee.")
+        return redirect("employee_detail", emp.pk)
     if emp.active:
         reason = " ".join(request.POST.get("reason", "").split())[:250]
         if not reason:
@@ -622,3 +634,78 @@ def employee_activity(request):
     return render(request, "employee_activity.html", {
         "page": page, "scopes": ACTIVITY_SCOPES, "people": people, "f": g,
         "query": "&".join(f"{k}={v}" for k, v in g.items() if k != "page" and v)})
+
+
+# --------------------------------------------------------------------------
+# Retention and erasure (administrators)
+# --------------------------------------------------------------------------
+def _erase_checked(request):
+    """The reason and typed confirmation for an erasure, or an error sentence."""
+    reason = " ".join(request.POST.get("reason", "").split())[:300]
+    if not reason:
+        return None, "Give the reason for erasing."
+    if request.POST.get("confirm", "").strip() != "ERASE":
+        return None, "Type ERASE in the box to confirm. Nothing was erased."
+    return reason, ""
+
+
+@admin_only
+def employee_retention(request):
+    cfg = EmployeeSettings.get()
+    if request.method == "POST":
+        p = request.POST
+        if p.get("do") == "settings":
+            raw = p.get("retention_years", "").strip()
+            try:
+                years = int(raw) if raw else None
+                if years is not None and not 1 <= years <= 50:
+                    raise ValueError
+            except ValueError:
+                messages.error(request, "Enter the number of years from 1 to 50, or leave it empty for no limit.")
+                return redirect("employee_retention")
+            cfg.retention_years = years
+            cfg.save()
+            EmployeeLog.objects.create(actor=request.user, label="Retention settings",
+                                       text=f"Keep details of people who left for {years} years"
+                                            if years else "No retention limit")
+            messages.success(request, "Retention period saved.")
+            return redirect("employee_retention")
+        if p.get("do") == "erase":
+            reason, problem = _erase_checked(request)
+            if problem:
+                messages.error(request, problem)
+                return redirect("employee_retention")
+            ids = [int(x) for x in p.getlist("ids") if x.isdigit()]
+            people = list(retention.due(cfg.retention_years).filter(pk__in=ids))   # only people really due
+            if not people:
+                messages.error(request, "Choose at least one person from the list.")
+                return redirect("employee_retention")
+            for e in people:
+                retention.erase_details(e, request.user, reason)
+            messages.success(request, f"Personal details erased for {len(people)} "
+                                      f"{'person' if len(people) == 1 else 'people'}.")
+            return redirect("employee_retention")
+        raise Http404
+    years = cfg.retention_years
+    return render(request, "employee_retention.html", {
+        "cfg": cfg, "due": retention.due(years).select_related("department", "position", "work_location")
+        if years else [],
+        "erased": Employee.objects.filter(erased_on__isnull=False).order_by("-erased_on")[:20],
+        "cutoff": retention.cutoff(timezone.localdate(), years) if years else None})
+
+
+@admin_only
+@require_POST
+def employee_erase(request, pk):
+    """Erase one person's details now, for example after a request to delete their data."""
+    emp = _get(pk)
+    if emp.active:
+        messages.error(request, "Mark the employee inactive first. Only people who have left can be erased.")
+        return redirect("employee_detail", emp.pk)
+    reason, problem = _erase_checked(request)
+    if problem:
+        messages.error(request, problem)
+        return redirect("employee_detail", emp.pk)
+    retention.erase_details(emp, request.user, reason)
+    messages.success(request, f"{emp.full_name}'s personal details were erased.")
+    return redirect("employee_detail", emp.pk)

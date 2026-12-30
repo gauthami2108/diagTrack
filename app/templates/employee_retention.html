@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}Retention review{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Retention review</h1>
+  <p class="sub">Personal data should be kept only as long as it is needed. When an employee has been gone for the period you choose, their Aadhaar, PAN, salary, birth date, family and contact details, address, photo and scanned documents can be erased. The record of who worked here and when stays, and so do the letters that were issued. <b>Erasing cannot be undone.</b></p></div>
+  <div class="head-actions"><a class="btn" href="{% url 'employee_list' %}">Employee records</a></div></div>
+<form class="form-card" method="post">{% csrf_token %}<input type="hidden" name="do" value="settings">
+  <label class="field"><span>Keep the details of people who have left for (years)</span><input type="number" name="retention_years" min="1" max="50" value="{{ cfg.retention_years|default_if_none:'' }}" placeholder="Empty: no limit">
+    <small class="muted">Decide this with your HR and legal advisers: some records must be kept for a number of years by law (for example payroll and statutory records). Nothing is erased by itself; this only decides who is listed below.</small></label>
+  <div class="form-foot"><button class="btn btn-primary" type="submit">Save</button></div></form>
+
+{% if cfg.retention_years %}
+<section class="panel"><header><h2>Due for erasure ({{ due|length }})</h2><span class="muted">Left on or before {{ cutoff|date:"d M Y" }}</span></header>
+  {% if due %}
+  <form method="post">{% csrf_token %}<input type="hidden" name="do" value="erase">
+    <div class="table-wrap"><table class="table"><thead><tr><th></th><th>Employee</th><th>Position</th><th>Centre</th><th>Left on</th></tr></thead><tbody>
+      {% for e in due %}<tr><td><input type="checkbox" name="ids" value="{{ e.pk }}" aria-label="Select {{ e.full_name }}"></td><td><a href="{% url 'employee_detail' e.pk %}">{{ e.full_name }}</a> <small class="muted">{{ e.employee_id }}</small></td><td>{{ e.position.name }}</td><td>{{ e.work_location.name }}</td><td>{{ e.inactive_on|date:"d M Y" }}</td></tr>{% endfor %}
+    </tbody></table></div>
+    <div class="field-row">
+      <label class="field"><span>Reason</span><input name="reason" maxlength="300" value="Retention period ended" required></label>
+      <label class="field"><span>Type ERASE to confirm</span><input name="confirm" autocomplete="off" required></label></div>
+    <button class="btn btn-primary" type="submit" data-confirm="Erase the personal details of the people you ticked? This cannot be undone.">Erase the ticked people</button>
+  </form>
+  {% else %}<p class="muted">Nobody is due. Everyone who has left did so after {{ cutoff|date:"d M Y" }}, or has already been erased.</p>{% endif %}
+</section>
+{% else %}<p class="sub">No retention period is set, so nobody is listed. You can still erase one person's details on their own page after marking them inactive, for example after a request to delete their data.</p>{% endif %}
+
+{% if erased %}<section class="panel"><header><h2>Recently erased</h2></header>
+  <ul class="file-list">{% for e in erased %}<li><a href="{% url 'employee_detail' e.pk %}">{{ e.full_name }}</a> <small class="muted">{{ e.employee_id }} · erased {{ e.erased_on|date:"d M Y" }}</small></li>{% endfor %}</ul></section>{% endif %}
+{% endblock %}

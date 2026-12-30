@@ -541,6 +541,26 @@ does watch for probations that have ended and not been dealt with.
    example Confirmed); issuing the letter then sets it and sets the regularization date to the "confirmed with effect
    from" date, and both are written to the activity log. Untick it to issue the letter without changing the record.
 
+**How long to keep personal data (retention).** Keep personal data only as long as it is needed. Decide the period with your HR and
+legal advisers, because some records must be kept by law for a number of years (payroll and statutory records, for
+example). *Employee records, Retention* (administrators only) lets you set **how many years after someone left** their
+personal details are kept. Nothing is erased by itself: the page lists everyone who is **due** (left at least that long
+ago and not yet erased). Tick the people, give a reason, type `ERASE` to confirm and press the button.
+
+- **What is erased:** Aadhaar, PAN, salary, birth date, marital status, religion, nationality, mobile, email, landline,
+  emergency contact, address, photo and every scanned document (the files are deleted too).
+- **What stays:** the employee ID, name, gender, department, position, status, type, work location, the hire, probation
+  and leaving dates, the activity log, and the **letters that were issued**. Letters are your record of what you promised
+  and certified, so they are kept; decide separately how long you keep those.
+- **It cannot be undone.** An erased record cannot be edited or made active again (add the person as a new employee if they
+  return). It shows "Details erased" in the list and a note on its page. The same Aadhaar number can be used again.
+- **A request to delete one person's data** (for example from the person themselves): mark them inactive, open their page
+  and use **Erase personal details** (administrators only). It asks for a reason and the typed `ERASE`.
+- **Backups:** an erased person's details remain inside older backups until those backups age out of your keep-last
+  schedule. Keep that in mind when you answer a deletion request, and never restore an old backup without erasing again
+  whoever was erased since.
+- Each erasure is written to the activity log with who did it and why, and never with the values.
+
 **Activity across everyone.** *Employee records, Activity* (for administrators and people with Manage access) lists everything
 done in Employee records, newest first: records opened, changed, revealed, exported, imported, documents and letters,
 and the probation settings. Exports and Excel imports belong to no single employee, so this is where you see who

@@ -6042,7 +6042,9 @@ class LookupKeyMigrationTests(TransactionTestCase):
                                aadhaar=aad, pan=pan)
         executor = MigrationExecutor(connection)
         executor.loader.build_graph()
-        executor.migrate(after)
+        executor.migrate(after)                                     # the step under test ...
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())         # ... then up to date, so later migrations cannot break this test
         from .crypto import lookup_hash
         from .models import Employee
         rows = {e.employee_id: e for e in Employee.objects.filter(employee_id__startswith="MIG-")}
@@ -6272,3 +6274,223 @@ class EmployeeActivityTests(Base):
         self.assertEqual(len(page.context["page"].object_list), 50)
         self.assertEqual(page.context["page"].paginator.num_pages, 3)
         self.assertEqual(self.client.get(reverse("employee_activity") + "?page=3").status_code, 200)
+
+
+class RetentionTests(Base):
+    """Retention review: who is due, erasing personal details for good, and what is left behind."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from .models import Employee, EmployeeOption
+        mk = lambda u, **kw: User.objects.create_user(u, password="Demo@12345", role=kw.pop("role", User.REQUESTER),
+                                                      first_name=u.title(), **kw)
+        cls.admin = mk("retadmin", role=User.ADMIN, is_staff=True, is_superuser=True)
+        cls.hr = mk("rethr", employee_access="manage")
+        cls.viewer = mk("retview", employee_access="view")
+        o = EmployeeOption.objects
+        cls.dept, _ = o.get_or_create(kind="department", name="Accounts")
+        cls.pos, _ = o.get_or_create(kind="position", name="Accountant")
+        cls.st = o.get(kind="status", name="Probation")
+        cls.today = date.today()
+        cls.Employee = Employee
+
+    def person(self, first, left=None, aadhaar="", **kw):
+        n = self.Employee.objects.count() + 1
+        return self.Employee.objects.create(
+            employee_id=self.Employee.next_id(self.kkp), first_name=first, last_name="Rao", gender="Female",
+            department=self.dept, position=self.pos, date_hired=date(2015, 1, 1), status=self.st,
+            work_location=self.kkp, aadhaar=aadhaar or f"1111111111{n:02d}", pan=f"ABCDE12{n:02d}F", salary="500000.00",
+            date_of_birth=date(1990, 5, 5), mobile="9000000000", email="x@example.com", house="12-3", city="Hyderabad",
+            pin_code="500072", emergency_contact="Ravi", religion="Hindu", marital_status="Married",
+            active=left is None, inactive_on=left, **kw)
+
+    def years_ago(self, n, extra_days=0):
+        from .employee_retention import cutoff
+        return cutoff(self.today, n) - timedelta(days=extra_days)
+
+    def set_years(self, years):
+        from .models import EmployeeSettings
+        cfg = EmployeeSettings.get()
+        cfg.retention_years = years
+        cfg.save()
+
+    def with_files(self, emp):
+        from django.core.files.base import ContentFile
+        from .models import EmployeeDocument
+        emp.photo.save("p.png", ContentFile(b"\x89PNG\r\n\x1a\n" + b"0" * 20), save=True)
+        d = EmployeeDocument.objects.create(employee=emp, name="id.pdf", size=4,
+                                            file=ContentFile(b"%PDF-1.4", name="id.pdf"))
+        return d
+
+    def erase(self, user, ids, reason="Retention period ended", confirm="ERASE"):
+        self.client.force_login(user)
+        return self.client.post(reverse("employee_retention"), {"do": "erase", "ids": ids, "reason": reason,
+                                                                "confirm": confirm}, follow=True)
+
+    # --- access and settings ---
+    def test_only_administrators_open_the_page(self):
+        for user in (self.hr, self.viewer):
+            self.client.force_login(user)
+            self.assertEqual(self.client.get(reverse("employee_retention")).status_code, 403)
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(reverse("employee_retention")).status_code, 200)
+
+    def test_the_period_is_checked_and_can_be_cleared(self):
+        from .models import EmployeeSettings
+        self.client.force_login(self.admin)
+        for bad in ("0", "51", "abc", "-3"):
+            self.client.post(reverse("employee_retention"), {"do": "settings", "retention_years": bad})
+            self.assertIsNone(EmployeeSettings.get().retention_years, bad)
+        self.client.post(reverse("employee_retention"), {"do": "settings", "retention_years": "7"})
+        self.assertEqual(EmployeeSettings.get().retention_years, 7)
+        self.client.post(reverse("employee_retention"), {"do": "settings", "retention_years": ""})
+        self.assertIsNone(EmployeeSettings.get().retention_years)
+
+    # --- who is due ---
+    def test_due_means_left_long_enough_ago_and_not_yet_erased(self):
+        from .employee_retention import cutoff, due
+        old = self.person("Old", left=self.years_ago(7, 1))
+        edge = self.person("Edge", left=self.years_ago(7))
+        recent = self.person("Recent", left=self.years_ago(7, -30))
+        current = self.person("Current")
+        undated = self.person("Undated", left=self.today)
+        self.Employee.objects.filter(pk=undated.pk).update(inactive_on=None)
+        done = self.person("Done", left=self.years_ago(8))
+        self.Employee.objects.filter(pk=done.pk).update(erased_on=self.today)
+        self.assertEqual({e.first_name for e in due(7)}, {"Old", "Edge"})
+        self.assertEqual(list(due(None)), [])
+        self.assertEqual(cutoff(date(2028, 2, 29), 1), date(2027, 2, 28))      # a leap day does not break it
+
+    # --- erasing ---
+    def test_erasing_removes_the_personal_details_and_keeps_the_record(self):
+        from .models import EmployeeLog, EmployeeLetter
+        self.set_years(7)
+        e = self.person("Gone", left=self.years_ago(7, 5))
+        doc = self.with_files(e)
+        photo_path, doc_path = e.photo.path, doc.file.path
+        import os
+        self.assertTrue(os.path.exists(photo_path) and os.path.exists(doc_path))
+        other = self.person("Stay", left=self.years_ago(1))
+        self.erase(self.admin, [e.pk, other.pk])                                # the second is not due
+        e.refresh_from_db()
+        other.refresh_from_db()
+        for f in ("aadhaar", "pan", "salary", "mobile", "email", "house", "city", "pin_code", "emergency_contact",
+                  "religion", "marital_status"):
+            self.assertEqual(getattr(e, f), "", f)
+        self.assertIsNone(e.date_of_birth)
+        self.assertEqual((e.aadhaar_key, e.pan_key), (None, None))
+        self.assertEqual(e.erased_on, self.today)
+        self.assertFalse(e.photo)
+        self.assertFalse(e.documents.exists())
+        self.assertFalse(os.path.exists(photo_path) or os.path.exists(doc_path))
+        self.assertEqual((e.first_name, e.employee_id, e.position, e.date_hired), ("Gone", e.employee_id, self.pos,
+                                                                                  date(2015, 1, 1)))
+        self.assertEqual(other.aadhaar and other.salary, "500000.00")           # nobody else touched
+        self.assertIsNone(other.erased_on)
+        log = EmployeeLog.objects.get(employee=e, text__startswith="Personal details erased")
+        self.assertIn("1 document removed", log.text)
+        for secret in ("500000", "ABCDE", "9000000000", "1111111111", "Ravi"):
+            self.assertNotIn(secret, log.text)
+
+    def test_issued_letters_stay(self):
+        from .models import EmployeeLetter
+        self.set_years(7)
+        e = self.person("Letters", left=self.years_ago(8))
+        EmployeeLetter.objects.create(employee=e, kind="experience", reference="KKP/EXP/2020/0001",
+                                      letter_date=date(2020, 1, 1), subject="Experience", body="Worked here.")
+        self.erase(self.admin, [e.pk])
+        self.assertTrue(e.letters.exists())
+
+    def test_a_reason_and_the_typed_word_are_required(self):
+        self.set_years(7)
+        e = self.person("Careful", left=self.years_ago(8))
+        self.erase(self.admin, [e.pk], reason="")
+        self.erase(self.admin, [e.pk], confirm="erase")
+        self.erase(self.admin, [e.pk], confirm="")
+        e.refresh_from_db()
+        self.assertIsNone(e.erased_on)
+        self.assertTrue(e.aadhaar)
+
+    def test_nothing_is_listed_or_erased_without_a_retention_period(self):
+        e = self.person("NoLimit", left=self.years_ago(20))
+        self.erase(self.admin, [e.pk])
+        e.refresh_from_db()
+        self.assertIsNone(e.erased_on)
+
+    def test_erase_now_for_one_person_needs_an_inactive_employee_and_the_confirmation(self):
+        active = self.person("Active")
+        gone = self.person("Left", left=self.today - timedelta(days=10))
+        self.client.force_login(self.admin)
+        url = lambda e: reverse("employee_erase", args=[e.pk])
+        self.client.post(url(active), {"reason": "x", "confirm": "ERASE"})
+        self.client.post(url(gone), {"reason": "Asked to delete their data", "confirm": "nope"})
+        active.refresh_from_db()
+        gone.refresh_from_db()
+        self.assertIsNone(active.erased_on)
+        self.assertIsNone(gone.erased_on)
+        self.client.post(url(gone), {"reason": "Asked to delete their data", "confirm": "ERASE"})
+        gone.refresh_from_db()
+        self.assertEqual(gone.erased_on, self.today)
+        self.client.force_login(self.hr)
+        self.assertEqual(self.client.post(url(self.person("Another", left=self.today)),
+                                          {"reason": "x", "confirm": "ERASE"}).status_code, 403)
+
+    def test_the_erase_panel_is_only_shown_to_administrators_for_people_who_left(self):
+        gone = self.person("Left", left=self.today - timedelta(days=10))
+        active = self.person("Active")
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse("employee_detail", args=[gone.pk])), "Erase personal details")
+        self.assertNotContains(self.client.get(reverse("employee_detail", args=[active.pk])), "Erase personal details")
+        self.client.force_login(self.hr)
+        self.assertNotContains(self.client.get(reverse("employee_detail", args=[gone.pk])), "Erase personal details")
+
+    # --- what an erased record can and cannot do ---
+    def test_an_erased_record_cannot_be_edited_or_made_active(self):
+        e = self.person("Erased", left=self.today - timedelta(days=400))
+        from .employee_retention import erase_details
+        erase_details(e, self.admin, "test")
+        self.client.force_login(self.hr)
+        resp = self.client.get(reverse("employee_edit", args=[e.pk]), follow=True)
+        self.assertContains(resp, "cannot be edited")
+        self.client.post(reverse("employee_active", args=[e.pk]))
+        e.refresh_from_db()
+        self.assertFalse(e.active)
+        page = self.client.get(reverse("employee_detail", args=[e.pk]))
+        self.assertContains(page, "Personal details erased on")
+        self.assertNotContains(page, reverse("employee_edit", args=[e.pk]))
+
+    def test_an_active_employee_cannot_be_erased_by_the_function(self):
+        from .employee_retention import erase_details
+        with self.assertRaises(ValueError):
+            erase_details(self.person("Active"), self.admin, "no")
+
+    def test_the_same_aadhaar_can_be_used_again_after_erasure(self):
+        from .employee_retention import erase_details
+        e = self.person("First", left=self.today - timedelta(days=400), aadhaar="123456789012")
+        erase_details(e, self.admin, "test")
+        again = self.person("Second", aadhaar="123456789012")                    # no duplicate error
+        self.assertTrue(again.pk)
+
+    def test_the_list_and_export_cope_with_erased_records_and_show_a_marker(self):
+        import io
+        from openpyxl import load_workbook
+        from .employee_retention import erase_details
+        e = self.person("Erased", left=self.today - timedelta(days=400))
+        erase_details(e, self.admin, "test")
+        self.client.force_login(self.hr)
+        page = self.client.get(reverse("employee_list") + "?show=all")
+        self.assertContains(page, "Details erased")
+        wb = load_workbook(io.BytesIO(self.client.get(reverse("employee_export") + "?show=all").content))
+        self.assertGreaterEqual(wb.active.max_row, 2)
+        self.client.force_login(self.viewer)
+        self.assertNotContains(self.client.get(reverse("employee_list") + "?show=all"), "Details erased")
+
+    def test_the_list_shows_administrators_how_many_are_due(self):
+        self.set_years(7)
+        self.person("Due1", left=self.years_ago(8))
+        self.person("Due2", left=self.years_ago(9))
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse("employee_list")), "Retention (2 due)")
+        self.client.force_login(self.hr)
+        self.assertNotContains(self.client.get(reverse("employee_list")), "Retention")

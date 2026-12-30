@@ -6,10 +6,11 @@
   <div class="head-actions">
     <a class="btn" href="{% url 'employee_list' %}">All employees</a>
     {% if full and not reveal %}<a class="btn" href="?reveal=1" title="Show the salary and ID numbers. This is recorded.">Show salary and ID numbers</a>{% endif %}
-    {% if can_manage %}<a class="btn btn-primary" href="{% url 'employee_edit' e.pk %}">Edit</a>{% endif %}
+    {% if can_manage and not e.erased_on %}<a class="btn btn-primary" href="{% url 'employee_edit' e.pk %}">Edit</a>{% endif %}
   </div>
 </div>
 
+{% if e.erased_on %}<div class="callout" role="status">{% icon 'lock' %}<div><b>Personal details erased on {{ e.erased_on|date:"d M Y" }}.</b> Aadhaar, PAN, salary, birth date, family and contact details, address, photo and documents were removed after the retention period. This record cannot be edited or made active again; if the person returns, add them as a new employee.</div></div>{% endif %}
 {% if probation_note %}<div class="callout {% if probation_left < 0 %}callout-bad{% endif %}" role="status">{% icon 'clock' %}<div>
   {% if probation_left < 0 %}<b>Probation ended {% if probation_abs == 1 %}yesterday{% else %}{{ probation_abs }} days ago{% endif %}</b> ({{ e.probation_end|date:"d M Y" }}) and the status is still <b>{{ e.status.name }}</b>. Update the status, or issue the confirmation letter and tick the option to update the record.
   {% elif probation_left == 0 %}<b>Probation ends today</b> ({{ e.probation_end|date:"d M Y" }}). Decide on confirmation.
@@ -77,6 +78,12 @@
       {% if can_manage %}<td>{% if l.voided %}<small class="muted">{{ l.void_reason }}</small>{% else %}<form method="post" action="{% url 'letter_void' l.pk %}" style="display:inline">{% csrf_token %}<input name="reason" placeholder="Reason" maxlength="250" required aria-label="Reason" size="14"><button class="btn btn-s btn-ghost" type="submit" data-confirm="Void {{ l.reference }}? It stays on file marked void.">Void</button></form>{% endif %}</td>{% endif %}</tr>{% endfor %}
   </tbody></table></div>{% else %}<p class="muted">No letters issued yet.</p>{% endif %}
 </section>{% endif %}
+{% if is_admin and not e.active and not e.erased_on %}<section class="panel"><header><h2>Erase personal details</h2></header>
+  <form method="post" action="{% url 'employee_erase' e.pk %}">{% csrf_token %}
+    <p class="sub">For a person who has left, for example after a request to delete their data. Aadhaar, PAN, salary, birth date, family and contact details, address, photo and scanned documents are removed. The name, ID, dates and issued letters stay. <b>This cannot be undone.</b></p>
+    <div class="field-row"><label class="field"><span>Reason</span><input name="reason" maxlength="300" required></label>
+      <label class="field"><span>Type ERASE to confirm</span><input name="confirm" autocomplete="off" required></label></div>
+    <button class="btn btn-ghost" type="submit" data-confirm="Erase the personal details of {{ e.full_name }}? This cannot be undone.">Erase personal details</button></form></section>{% endif %}
 {% if can_manage %}<section class="panel"><header><h2>Who opened or changed this record</h2></header>
   {% if log %}<ul class="file-list">{% for l in log %}<li><small class="muted">{{ l.at|date:"d M Y H:i" }}</small> {{ l.actor.display_name|default:"Someone" }}: {{ l.text }}</li>{% endfor %}</ul>{% else %}<p class="muted">Nothing yet.</p>{% endif %}
 </section>{% endif %}
