@@ -19,6 +19,11 @@
   <label class="field"><span>{{ f.label }}{% if f.type != "money" %} <span class="bad-text" aria-hidden="true">*</span>{% endif %}</span>
     <input name="f_{{ f.key }}" {% if f.type == "date" %}type="date"{% elif f.type == "int" %}type="number" min="1"{% else %}inputmode="{% if f.type == 'money' %}decimal{% else %}text{% endif %}"{% endif %} value="{{ f.value }}"></label>
   {% endfor %}
+  {% if kind == "increment" %}
+  <fieldset class="field"><legend><span>The employee's record</span></legend>
+    <label class="check-pill"><input type="checkbox" name="update_salary" {% if state.update_salary %}checked{% endif %}><span>When the letter is issued, also change the salary on the record to the new annual salary</span></label>
+    <small class="muted">The change is added to the salary history from the effective date above, with a link to this letter. The previous salary is taken from the record.</small></fieldset>
+  {% endif %}
   {% if kind == "confirmation" %}
   <fieldset class="field"><legend><span>The employee's record</span></legend>
     <label class="check-pill"><input type="checkbox" name="update_record" {% if state.update_record %}checked{% endif %}><span>When the letter is issued, also set the status and the regularization date on the record</span></label>

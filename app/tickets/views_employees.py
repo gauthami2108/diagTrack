@@ -26,6 +26,8 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from . import employee_retention as retention
+from . import employee_salary as salary_history
+from . import letters as L
 from .crypto import lookup_hash
 from .models import Centre, Employee, EmployeeDocument, EmployeeLog, EmployeeOption, EmployeeSettings
 from .views import _safe, admin_only, role_required
@@ -69,6 +71,9 @@ class EmployeeForm(forms.ModelForm):
                               widget=forms.TextInput(attrs={"inputmode": "numeric", "autocomplete": "off"}))
     pan = forms.CharField(label="PAN card number", max_length=10, required=False, help_text="For example ABCDE1234F.",
                           widget=forms.TextInput(attrs={"autocomplete": "off"}))
+    salary_effective = forms.DateField(
+        label="Salary effective from", required=False, widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+        help_text="Only when you change the salary. Empty means today. It is kept in the salary history.")
     salary = forms.CharField(label="Annual salary (INR)", required=False,
                              help_text="The yearly amount.",
                              widget=forms.TextInput(attrs={"inputmode": "decimal", "autocomplete": "off"}))
@@ -209,9 +214,16 @@ def employee_detail(request, pk):
     full = request.user.employee_sees_all
     reveal = full and request.GET.get("reveal") == "1"
     _log(emp, request.user, "Revealed salary and ID numbers" if reveal else "Opened the record")
+    history = []
+    if full:
+        for row in reversed(salary_history.history(emp)):               # newest first
+            amount = row["amount"]
+            row["shown"] = (L.inr(amount) if reveal else "Hidden") if amount is not None else "Not set"
+            row["pct"] = row["change"] if reveal else None
+            history.append(row)
     left = emp.probation_days_left if request.user.can_manage_employees else None
     ctx = {"e": emp, "full": full, "reveal": reveal, "can_manage": request.user.can_manage_employees,
-           "is_admin": request.user.is_admin,
+           "is_admin": request.user.is_admin, "salary_history": history,
            "probation_left": left,
            "probation_note": (left is not None and left <= EmployeeSettings.get().remind_days),
            "probation_abs": abs(left) if left is not None else None,
@@ -295,6 +307,11 @@ def _handle(request, emp):
                 _save_photo(e, photo)
                 e.save()
             _save_files(e, files, request.user)
+            if new:
+                salary_history.record_salary(e, e.salary, e.date_hired, "Joining salary", request.user)
+            elif salary_history._clean(before["Salary"]) != salary_history._clean(e.salary):
+                salary_history.record_salary(e, e.salary, form.cleaned_data.get("salary_effective"),
+                                             "Changed on the record", request.user)
             if new:
                 _log(e, request.user, "Added the record")
                 messages.success(request, f"{e.full_name} added as {e.employee_id}.")

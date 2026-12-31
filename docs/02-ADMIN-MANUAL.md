@@ -510,6 +510,23 @@ already have it keep it. Nothing is deleted.
 **Excel** downloads what is on screen; people with View get the limited columns, people with Manage or Management get all of
 them.
 
+**Salary history.** Every change of an employee's annual salary is kept as a line: the date it applies **from**, the new
+amount, the percentage change from the line before, why it changed, and who changed it. The page shows it under **Salary
+history** to people who may see salaries (Manage, administrators, and Management with access), with the amounts hidden until
+**Show salary and ID numbers** is pressed, like the salary itself. People with View access do not see it. Lines are
+added by:
+
+- **Adding an employee** with a salary (*Joining salary*, from the hire date).
+- **Editing the record** and changing the salary (*Changed on the record*). The form has a **Salary effective from**
+  date for this; left empty it means today. Saving without changing the salary adds nothing.
+- **An Excel import** that changes a salary or adds someone with one.
+- **An increment letter**, when you leave the option "also change the salary on the record" ticked (next section).
+  The line is linked to the letter and dated from the increment's effective date.
+
+If a salary is removed, the history shows **Not set** for that date. The history is encrypted in the database like the
+salary, is never written to the activity log, and is erased with the rest of the salary when someone's details are erased.
+Existing employees start with one line from their hire date.
+
 **Salary and ID numbers.** On an employee's page they show masked (for example `XXXX XXXX 9012`, `Hidden`). **Show salary
 and ID numbers** reveals them for that visit, and the reveal is recorded. In the database, Aadhaar, PAN and salary are
 stored encrypted.
@@ -547,7 +564,7 @@ example). *Employee records, Retention* (administrators only) lets you set **how
 personal details are kept. Nothing is erased by itself: the page lists everyone who is **due** (left at least that long
 ago and not yet erased). Tick the people, give a reason, type `ERASE` to confirm and press the button.
 
-- **What is erased:** Aadhaar, PAN, salary, birth date, marital status, religion, nationality, mobile, email, landline,
+- **What is erased:** Aadhaar, PAN, salary and its history, birth date, marital status, religion, nationality, mobile, email, landline,
   emergency contact, address, photo and every scanned document (the files are deleted too).
 - **What stays:** the employee ID, name, gender, department, position, status, type, work location, the hire, probation
   and leaving dates, the activity log, and the **letters that were issued**. Letters are your record of what you promised
@@ -638,6 +655,11 @@ previous salary; experience and relieving: the last working day, and for relievi
 and increment letters enter the **annual salary** and the **salary breakup**. The breakup starts from the percentages in
 the template, and its amounts must add up to the annual salary. Press **Preview**, then **Issue letter**. DiagTrack will not
 issue a letter that is missing a value it needs (for example no signatory, or no home address when the wording uses it).
+
+*Increment letters and the salary.* For an increment letter the **previous salary** is taken from the record and the **new annual
+salary** is typed by you. With "also change the salary on the record" ticked (the default), issuing the letter sets the salary on
+the record to the new amount and adds a line to the salary history, dated from the effective date and linked to the letter.
+The record shows the new salary straight away, even if the effective date is later. Untick it to issue the letter alone.
 
 *Issued letters.* The reference number is the work location's short code, the kind of letter and the year, then a running
 number, for example `KKP/APT/2026/0001`. The employee's page lists every letter with PDF and Word links. A letter is kept

@@ -56,7 +56,13 @@
         {% if not e.active and e.inactive_reason %}<div><dt>Reason inactive</dt><dd>{{ e.inactive_reason }}</dd></div>{% endif %}
       </dl>
     </section>
-    {% if full %}<section class="panel"><header><h2>Documents</h2></header>
+    {% if full and salary_history %}<section class="panel"><header><h2>Salary history</h2>{% if not reveal %}<span class="muted">Amounts are hidden until you press Show salary and ID numbers</span>{% endif %}</header>
+  <div class="table-wrap"><table class="table"><thead><tr><th>From</th><th>Annual salary (INR)</th><th>Change</th><th>Why</th></tr></thead><tbody>
+    {% for r in salary_history %}<tr><td>{{ r.line.effective_date|date:"d M Y" }}</td><td>{{ r.shown }}</td>
+      <td>{% if r.pct is not None %}{% if r.pct > 0 %}+{% endif %}{{ r.pct }}%{% else %}<span class="muted">-</span>{% endif %}</td>
+      <td>{{ r.line.reason }}{% if r.line.created_by %} <small class="muted">{{ r.line.created_by.display_name }}</small>{% endif %}</td></tr>{% endfor %}
+  </tbody></table></div></section>{% endif %}
+{% if full %}<section class="panel"><header><h2>Documents</h2></header>
       {% if documents %}<ul class="file-list">{% for d in documents %}<li><a href="{% url 'employee_doc' d.pk %}" target="_blank" rel="noopener">{{ d.name }}</a> <small class="muted">{{ d.created_at|date:"d M Y" }}</small></li>{% endfor %}</ul>{% else %}<p class="muted">No documents yet.</p>{% endif %}
     </section>{% endif %}
     {% if can_manage %}<section class="panel"><header><h2>{% if e.active %}Mark inactive{% else %}Inactive{% endif %}</h2></header>

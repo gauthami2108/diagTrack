@@ -6494,3 +6494,212 @@ class RetentionTests(Base):
         self.assertContains(self.client.get(reverse("employee_list")), "Retention (2 due)")
         self.client.force_login(self.hr)
         self.assertNotContains(self.client.get(reverse("employee_list")), "Retention")
+
+
+class SalaryHistoryTests(Base):
+    """Salary history: every change is kept with its date and reason, increment letters can update the salary,
+    and the amounts stay hidden from people who may not see salaries."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from .models import Employee, EmployeeOption, LetterSetup
+        mk = lambda u, **kw: User.objects.create_user(u, password="Demo@12345", role=kw.pop("role", User.REQUESTER),
+                                                      first_name=u.title(), **kw)
+        cls.hr = mk("shr", employee_access="manage")
+        cls.boss = mk("sboss", role=User.MANAGEMENT, employee_access="view")
+        cls.viewer = mk("sview", employee_access="view")
+        cls.admin = mk("sadmin", role=User.ADMIN, is_staff=True, is_superuser=True)
+        o = EmployeeOption.objects
+        cls.dept, _ = o.get_or_create(kind="department", name="Accounts")
+        cls.pos, _ = o.get_or_create(kind="position", name="Accountant")
+        cls.prob = o.get(kind="status", name="Probation")
+        cls.conf = o.get(kind="status", name="Confirmed")
+        cls.Employee = Employee
+        s = LetterSetup.get()
+        s.signatory_name, s.signatory_designation = "Dr. A. Kumar", "Managing Director"
+        s.save()
+
+    def payload(self, **kw):
+        d = {"first_name": "Lakshmi", "last_name": "Rao", "gender": "Female", "aadhaar": "123456789012",
+             "department": self.dept.pk, "position": self.pos.pk, "date_hired": "2026-01-15", "status": self.conf.pk,
+             "work_location": self.kkp.pk, "salary": "600000", "nationality": "Indian"}
+        d.update(kw)
+        return d
+
+    def add(self, **kw):
+        self.client.force_login(self.hr)
+        self.client.post(reverse("employee_new"), self.payload(**kw))
+        return self.Employee.objects.order_by("-pk").first()
+
+    def lines(self, e):
+        return [(r.effective_date, r.annual_salary, r.reason) for r in e.salary_revisions.order_by("pk")]
+
+    # --- recording ---
+    def test_a_joining_salary_is_recorded_when_an_employee_is_added(self):
+        e = self.add()
+        self.assertEqual(self.lines(e), [(date(2026, 1, 15), "600000.00", "Joining salary")])
+        self.assertFalse(self.add(aadhaar="222233334444", salary="").salary_revisions.exists())
+
+    def test_changing_the_salary_on_the_form_adds_a_line_with_the_chosen_date(self):
+        e = self.add()
+        self.client.post(reverse("employee_edit", args=[e.pk]), self.payload(salary="660000", salary_effective="2026-07-01"))
+        self.assertEqual(self.lines(e)[-1], (date(2026, 7, 1), "660000.00", "Changed on the record"))
+        self.client.post(reverse("employee_edit", args=[e.pk]), self.payload(salary="700000"))          # no date: today
+        self.assertEqual(self.lines(e)[-1][0], date.today())
+        self.client.post(reverse("employee_edit", args=[e.pk]), self.payload(salary="700000", mobile="9000000000"))
+        self.assertEqual(len(self.lines(e)), 3)                                                          # unchanged: no line
+
+    def test_a_salary_that_is_removed_is_shown_as_not_set(self):
+        e = self.add()
+        self.client.post(reverse("employee_edit", args=[e.pk]), self.payload(salary=""))
+        self.assertEqual(self.lines(e)[-1][1], "")
+        self.client.get(reverse("employee_detail", args=[e.pk]) + "?reveal=1")
+        page = self.client.get(reverse("employee_detail", args=[e.pk]) + "?reveal=1")
+        self.assertContains(page, "Not set")
+
+    def test_the_same_amount_is_not_recorded_twice(self):
+        from . import employee_salary as sal
+        e = self.add()
+        self.assertIsNone(sal.record_salary(e, "600,000", date.today(), "again"))
+        self.assertIsNone(sal.record_salary(e, "600000.00", date.today(), "again"))
+        self.assertIsNotNone(sal.record_salary(e, "610000", date.today(), "up"))
+
+    def test_the_excel_import_records_new_and_changed_salaries(self):
+        import io
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from openpyxl import Workbook
+        from . import employee_import as imp
+        existing = self.add()
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Employees"
+        heads = [h for h, *_ in imp.COLUMNS]
+        ws.append(heads)
+        base = {"Gender": "Female", "Department": "Accounts", "Position": "Accountant", "Date hired": "01/02/2026",
+                "Employment status": "Confirmed", "Work location": self.kkp.code}
+        for first, aad, sal in (("Lakshmi", "123456789012", "720000"), ("Brand", "555566667777", "500000")):
+            row = dict(base, **{"First name": first, "Last name": "Rao", "Aadhaar number": aad, "Annual salary (INR)": sal})
+            ws.append([row.get(h, "") for h in heads])
+        buf = io.BytesIO()
+        wb.save(buf)
+        self.client.force_login(self.hr)
+        step = self.client.post(reverse("employee_import"), {"step": "check", "file": SimpleUploadedFile("e.xlsx", buf.getvalue())})
+        self.client.post(reverse("employee_import"), {"step": "import", "token": step.context["token"]})
+        self.assertEqual(self.lines(existing)[-1][1:], ("720000.00", "Changed by Excel import"))
+        brand = self.Employee.objects.get(first_name="Brand")
+        self.assertEqual(self.lines(brand), [(date(2026, 2, 1), "500000.00", "Joining salary (Excel import)")])
+
+    def test_salary_history_is_encrypted_in_the_database(self):
+        from django.db import connection
+        self.add()
+        with connection.cursor() as cur:
+            cur.execute("select annual_salary from tickets_salaryrevision")
+            values = [r[0] for r in cur.fetchall()]
+        self.assertTrue(values and all(v.startswith("enc1:") and "600000" not in v for v in values))
+
+    # --- showing it ---
+    def test_the_history_is_hidden_until_revealed_and_only_for_people_who_may_see_salaries(self):
+        e = self.add()
+        self.client.post(reverse("employee_edit", args=[e.pk]), self.payload(salary="660000", salary_effective="2026-07-01"))
+        url = reverse("employee_detail", args=[e.pk])
+        self.client.force_login(self.hr)
+        page = self.client.get(url)
+        self.assertContains(page, "Salary history")
+        self.assertContains(page, "Hidden")
+        self.assertNotContains(page, "6,60,000")
+        shown = self.client.get(url + "?reveal=1")
+        self.assertContains(shown, "6,60,000")
+        self.assertContains(shown, "6,00,000")
+        self.assertContains(shown, "+10.0%")
+        self.client.force_login(self.boss)
+        self.assertContains(self.client.get(url + "?reveal=1"), "6,60,000")
+        self.client.force_login(self.viewer)
+        page = self.client.get(url + "?reveal=1")
+        self.assertNotContains(page, "Salary history")
+        self.assertNotContains(page, "6,60,000")
+
+    def test_the_form_asks_for_an_effective_date(self):
+        self.client.force_login(self.hr)
+        self.assertContains(self.client.get(reverse("employee_new")), "Salary effective from")
+
+    # --- increment letters ---
+    def issue_increment(self, e, tick=True, new="720000", effective="2026-10-01"):
+        from .models import LetterTemplate
+        data = {"letter_date": "2026-09-20", "ctc": new, "f_effective_date": effective, "f_previous_ctc": "660000",
+                "template": LetterTemplate.objects.get(sample_key="increment").pk, "action": "issue",
+                "bk_name": ["Basic", "HRA", "Special"], "bk_amt": ["360000", "144000", "216000"]}
+        if tick:
+            data["update_salary"] = "on"
+        self.client.force_login(self.hr)
+        return self.client.post(reverse("letter_new", args=[e.pk, "increment"]), data)
+
+    def test_the_increment_letter_form_is_prefilled_from_the_record(self):
+        e = self.add()
+        self.client.force_login(self.hr)
+        state = self.client.get(reverse("letter_new", args=[e.pk, "increment"])).context["state"]
+        self.assertEqual(state["fields"]["previous_ctc"], "600000")
+        self.assertIsNone(state["ctc"])                                      # the new salary is for HR to type
+        self.assertTrue(state["update_salary"])
+
+    def test_issuing_an_increment_can_update_the_record_and_the_history(self):
+        from .models import EmployeeLog
+        e = self.add()
+        resp = self.issue_increment(e)
+        self.assertEqual(resp.status_code, 302)
+        e.refresh_from_db()
+        self.assertEqual(e.salary, "720000.00")
+        line = e.salary_revisions.order_by("-pk").first()
+        self.assertEqual((line.effective_date, line.annual_salary), (date(2026, 10, 1), "720000.00"))
+        self.assertEqual(line.reason, f"Increment letter {e.letters.get().reference}")
+        self.assertEqual(line.letter, e.letters.get())
+        text = " | ".join(EmployeeLog.objects.filter(employee=e).values_list("text", flat=True))
+        self.assertIn("added to the salary history by increment letter", text)
+        self.assertNotIn("720000", text)
+
+    def test_without_the_tick_the_record_and_history_stay_as_they_were(self):
+        e = self.add()
+        self.issue_increment(e, tick=False)
+        e.refresh_from_db()
+        self.assertEqual(e.salary, "600000.00")
+        self.assertEqual(len(self.lines(e)), 1)
+        self.assertTrue(e.letters.exists())
+
+    # --- erasure and migration ---
+    def test_erasing_a_person_removes_their_salary_history(self):
+        from .employee_retention import erase_details
+        e = self.add()
+        self.client.post(reverse("employee_edit", args=[e.pk]), self.payload(salary="660000"))
+        self.Employee.objects.filter(pk=e.pk).update(active=False, inactive_on=date(2020, 1, 1))
+        e.refresh_from_db()
+        self.assertEqual(e.salary_revisions.count(), 2)
+        erase_details(e, self.admin, "test")
+        self.assertEqual(e.salary_revisions.count(), 0)
+
+
+class SalaryHistoryMigrationTests(TransactionTestCase):
+    """People who already have a salary get one line of history when the migration runs."""
+
+    def test_existing_salaries_start_a_history(self):
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+        before = [("tickets", "0037_retention")]
+        executor = MigrationExecutor(connection)
+        executor.migrate(before)
+        old = executor.loader.project_state(before).apps
+        Centre_, Option, Emp = (old.get_model("tickets", n) for n in ("Centre", "EmployeeOption", "Employee"))
+        centre = Centre_.objects.create(name="Hist Centre", code="HIS", active=True)
+        opt = lambda kind, name: Option.objects.get_or_create(kind=kind, name=name)[0]
+        for n, salary in ((1, "480000.00"), (2, "")):
+            Emp.objects.create(employee_id=f"HIS-E000{n}", first_name=f"P{n}", last_name="Rao", gender="Female",
+                               department=opt("department", "Accounts"), position=opt("position", "Accountant"),
+                               date_hired=date(2025, 3, 1), status=opt("status", "Probation"), work_location=centre,
+                               aadhaar=f"12345678901{n}", salary=salary)
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(executor.loader.graph.leaf_nodes())
+        from .models import Employee
+        one = Employee.objects.get(employee_id="HIS-E0001")
+        lines = list(one.salary_revisions.all())
+        self.assertEqual([(l.effective_date, l.annual_salary) for l in lines], [(date(2025, 3, 1), "480000.00")])
+        self.assertFalse(Employee.objects.get(employee_id="HIS-E0002").salary_revisions.exists())

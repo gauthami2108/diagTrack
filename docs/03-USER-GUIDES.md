@@ -244,6 +244,9 @@ menu item.
   numbers are hidden until you press **Show salary and ID numbers**; that is recorded.
 - **Add or change** (Manage only): press **Add employee**, or **Edit** on a record. Fields marked * must be filled. The ID
   is made for you from the work location. Add photos and scanned documents on the same form.
+- **Salary history:** on an employee's page, under **Salary history**, each change of salary with the date it applies from, the
+  change in per cent and why. Amounts show after **Show salary and ID numbers**. When you change a salary on the form, fill
+  in **Salary effective from** if it is not today. An **increment letter** can update the salary and the history for you.
 - **Probation** (Manage only): when a probation has ended and the status has not been changed, the list shows **Probation
   overdue** and the employee's page shows a banner. Issue the **confirmation letter** with the option to update the record
   ticked, or edit the status yourself. You also get a reminder a few days before it ends. Details: Administrator guide,

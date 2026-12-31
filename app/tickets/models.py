@@ -1550,3 +1550,19 @@ class EmployeeSettings(models.Model):
     @classmethod
     def get(cls):
         return cls.objects.first() or cls.objects.create()
+
+
+class SalaryRevision(models.Model):
+    """One line of an employee's salary history: the annual salary from a date, and why it changed.
+
+    The amount is encrypted like the salary on the record. The newest line normally equals the salary on the record."""
+    employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name="salary_revisions")
+    annual_salary = EncryptedTextField(blank=True, default="")
+    effective_date = models.DateField()
+    reason = models.CharField(max_length=200)
+    letter = models.ForeignKey("EmployeeLetter", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_by = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-effective_date", "-pk"]

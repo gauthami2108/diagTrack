@@ -340,6 +340,11 @@ def apply(plan, user):
                 e.employee_id = Employee.next_id(e.work_location)
                 e.created_by = user
             e.save()
+            from . import employee_salary
+            if row.action == "new":
+                employee_salary.record_salary(e, e.salary, e.date_hired, "Joining salary (Excel import)", user)
+            else:
+                employee_salary.record_salary(e, e.salary, None, "Changed by Excel import", user)
             text = ("Added by Excel import" if row.action == "new"
                     else "Updated by Excel import: " + ", ".join(row.changed))
             EmployeeLog.objects.create(employee=e, label=f"{e.full_name} ({e.employee_id})"[:250],

@@ -95,6 +95,7 @@ def _read_form(post, emp, kind, tpl):
                 L.money(v)
             except ValueError as exc:
                 errors.append(f"{label}: {exc}")
+    state["update_salary"] = kind == "increment" and post.get("update_salary") == "on"
     state["update_record"] = kind == "confirmation" and post.get("update_record") == "on"
     state["new_status"] = post.get("new_status", "")
     if state["update_record"] and not EmployeeOption.objects.filter(
@@ -183,7 +184,11 @@ def _initial(emp, kind, tpl):
         EmployeeOption.objects.filter(kind=EmployeeOption.STATUS, active=True, is_probation=False,
                                       name__iexact="Confirmed").first() or \
         EmployeeOption.objects.filter(kind=EmployeeOption.STATUS, active=True, is_probation=False).first()
-    return {"letter_date": today, "fields": fields, "ctc": ctc,
+    if kind == "increment":
+        # the old salary comes from the record, the new one is for HR to enter
+        fields["previous_ctc"] = str(int(ctc)) if ctc else ""
+        ctc = None
+    return {"letter_date": today, "fields": fields, "ctc": ctc, "update_salary": kind == "increment",
             "update_record": kind == "confirmation" and bool(emp.status_id and emp.status.is_probation),
             "new_status": str(target.pk) if target else "",
             "breakup": [[n, str(a)] for n, a in L.default_breakup(L.parse_components(tpl.breakup), ctc)] if ctc else []}
@@ -272,6 +277,14 @@ def _issue(user, emp, tpl, kind, state, setup, site):
         letter.docx.save(f"{safe}.docx", ContentFile(L.render_docx(blocks, breakup, sd)), save=False)
         letter.save()
         _log(emp, user, f"Issued {letter.get_kind_display().lower()} {ref}")
+        if kind == "increment" and state.get("update_salary"):
+            from . import employee_salary
+            effective = L.parse_date(state["fields"]["effective_date"])
+            emp.salary = str(Decimal(state["ctc"]).quantize(Decimal("0.01")))
+            emp.updated_by = user
+            emp.save(update_fields=["salary", "updated_by", "updated_at"])
+            employee_salary.record_salary(emp, emp.salary, effective, f"Increment letter {ref}", user, letter=letter)
+            _log(emp, user, f"Salary on the record updated and added to the salary history by increment letter {ref}")
         if kind == "confirmation" and state.get("update_record"):
             new = EmployeeOption.objects.get(pk=state["new_status"])
             old_name = emp.status.name

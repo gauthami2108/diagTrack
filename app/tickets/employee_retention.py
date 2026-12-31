@@ -1,6 +1,6 @@
 """Keeping personal data only as long as it is needed.
 
-An employee who has left (inactive) can have their personal details erased: Aadhaar, PAN, salary, birth date, family and
+An employee who has left (inactive) can have their personal details erased: Aadhaar, PAN, salary and its history, birth date, family and
 emergency details, contact details, address, photo and scanned documents. What stays is the record of who worked here and
 when: employee ID, name, gender, department, position, status, type, work location, the dates, and the letters that were
 issued (they are the organisation's own record of what it promised and certified). Erasing cannot be undone, so it
@@ -47,6 +47,7 @@ def erase_details(emp, user, reason, today=None):
             d.file.delete(save=False)
             d.delete()
             removed += 1
+        emp.salary_revisions.all().delete()                  # the salary history is part of the salary
         if emp.photo:
             emp.photo.delete(save=False)
         for f in TEXT_FIELDS:

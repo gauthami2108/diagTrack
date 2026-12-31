@@ -24,6 +24,7 @@
   <div class="field-row">{% include "_field.html" with f=form.date_hired %}{% include "_field.html" with f=form.status %}</div>
   <div class="field-row">{% include "_field.html" with f=form.employee_type %}{% include "_field.html" with f=form.work_location %}</div>
   {% include "_field.html" with f=form.salary %}
+  {% include "_field.html" with f=form.salary_effective %}
   <div class="field-row">{% include "_field.html" with f=form.probation_end %}{% include "_field.html" with f=form.regularization_date %}</div>
   <p class="sub">Department, position, status and type come from the <a href="{% url 'employee_options' %}">drop-down lists</a>.</p>
 
