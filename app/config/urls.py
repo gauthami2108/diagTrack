@@ -32,6 +32,7 @@ urlpatterns = [
     path("consumption/reports/", views_consumption.consumption_reports, name="consumption_reports"),
     path("consumption/reports/export.xlsx", views_consumption.consumption_export, name="consumption_export"),
     path("consumption/log/", views_consumption.consumption_log, name="consumption_log"),
+    path("consumption/reminders/", views_consumption.consumption_reminder_settings, name="consumption_reminder_settings"),
     path("consumption/stock/", views_stock.stock_overview, name="stock_overview"),
     path("consumption/stock/history/", views_stock.stock_history, name="stock_history"),
     path("consumption/stock/items/", views_stock.stock_items, name="stock_items"),

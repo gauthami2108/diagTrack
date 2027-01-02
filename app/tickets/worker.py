@@ -50,6 +50,15 @@ class Worker:
             if pm_sent:
                 log.info("Auto-generated %s PM tickets.", pm_sent)
 
+        try:  # daily-entry and stock reminders: checked every round, each sent once a day
+            from . import consumption_alerts
+            staff, summaries, announced = consumption_alerts.consumption_checks()
+            if staff or summaries or announced:
+                log.info("Daily consumption: %s centre reminders, %s summaries, %s stock items announced.",
+                         staff, summaries, announced)
+        except Exception:
+            log.exception("Daily consumption reminders failed.")
+
         if today.weekday() == 0:  # Monday: executive summary to management
             try:
                 from . import reports

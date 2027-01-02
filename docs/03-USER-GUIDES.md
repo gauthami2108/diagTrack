@@ -229,6 +229,10 @@ again by itself.
 after saving. Your entry is still saved: tell the person who looks after stock so the opening balance or the next delivery
 can be recorded.
 
+**Reminders.** If your administrator has turned reminders on and your centre's entry for today has not been submitted by
+the reminder hour (often 6 pm), you get a reminder in the bell. Submitting the entry (or having it unlocked for a fix) stops
+it. There are no reminders on Sundays unless your administrator chooses them.
+
 **Pending today.** The Daily consumption page shows whether your centre has submitted today. Centres that have not
 submitted are listed for the people who oversee them.
 

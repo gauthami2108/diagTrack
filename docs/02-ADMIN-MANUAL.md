@@ -746,6 +746,21 @@ stock.
   **Shown**, **In the total**, **Part of the first total row** and the **Stock item used up**. Add a new row at the bottom.
   Existing entries keep their figures when you change the form.
 
+**Reminders (administrators).** *Daily consumption, Reminders.* The background service checks every minute, and each
+reminder is sent once. They arrive in the bell and through your other alert channels.
+
+- **Daily entry reminders** (off until you switch them on, so turn them on when the centres have started): from the
+  **reminder hour** (18, meaning 6 pm, by default) a centre that has no entry for today has its staff reminded: people
+  with Daily entry permission assigned to that centre, or to no centre at all. From the **summary hour** (20) administrators and
+  people with Correct entries get one message listing the centres that are still missing. An entry that was unlocked for a fix
+  counts as submitted. **No reminders on Sundays** is ticked by default. The next day starts again.
+- **Stock alerts** (on by default): once a day, from the chosen hour (9), one message to administrators and people with
+  Stock manage lists every item that is **at or under its reorder level** or **below zero**, at Head Office or at an
+  enabled centre. An item is announced again only when it gets worse (for example from low to below zero) or when it runs
+  low again after having recovered; it is not repeated every day. Items without a reorder level are announced only if they
+  go below zero, and hidden items and centres that are not set up are ignored. Setting reorder levels on the stock items
+  is what makes the low-stock warning work; until opening balances are entered, centres will show below zero.
+
 **Backups.** All of this is in the database and is included in the normal backups.
 
 ## 8. Message templates

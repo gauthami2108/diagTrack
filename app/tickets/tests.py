@@ -2,7 +2,7 @@
 Automated checks for the rules in the blueprint.
 Run with:  python manage.py test
 """
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from unittest import mock
 
@@ -6703,3 +6703,191 @@ class SalaryHistoryMigrationTests(TransactionTestCase):
         lines = list(one.salary_revisions.all())
         self.assertEqual([(l.effective_date, l.annual_salary) for l in lines], [(date(2025, 3, 1), "480000.00")])
         self.assertFalse(Employee.objects.get(employee_id="HIS-E0002").salary_revisions.exists())
+
+
+class ConsumptionReminderTests(Base):
+    """Daily-entry reminders and stock alerts: who is told, when, and never twice."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from .models import ConsumptionSettings, StockItem, StockMove
+        cls.gen = consumption_centre("Rem General", "RGN")
+        cls.can = consumption_centre("Rem Cancer", "RCN")
+        mk = lambda u, perms="", **kw: User.objects.create_user(
+            u, password="Demo@12345", role=kw.pop("role", User.REQUESTER), first_name=u.title(),
+            consumption_access=perms, **kw)
+        cls.staff_gen = mk("rgen", "enter")
+        cls.staff_gen.centres.set([cls.gen])
+        cls.staff_can = mk("rcan", "enter")
+        cls.staff_can.centres.set([cls.can])
+        cls.staff_all = mk("rall", "enter")
+        cls.fixer = mk("rfix", "correct")
+        cls.stocker = mk("rstock", "stock_manage")
+        cls.seer = mk("rseer", "stock_view")
+        cls.admin = mk("radmin", role=User.ADMIN, is_staff=True, is_superuser=True)
+        cls.tue = timezone.make_aware(datetime(2026, 12, 22, 0, 0))            # a Tuesday
+        cls.Settings, cls.Item, cls.Move = ConsumptionSettings, StockItem, StockMove
+
+    def at(self, hour, day=22, month=12):
+        return timezone.make_aware(datetime(2026, month, day, hour, 0))
+
+    def on(self, **kw):
+        cfg = self.Settings.get()
+        for k, v in kw.items():
+            setattr(cfg, k, v)
+        cfg.save()
+        return cfg
+
+    def check(self, when):
+        from . import consumption_alerts
+        return consumption_alerts.consumption_checks(when)
+
+    def titles(self, user):
+        return list(Notification.objects.filter(user=user).order_by("pk").values_list("title", flat=True))
+
+    def entry(self, centre, day=date(2026, 12, 22), status="locked"):
+        return ConsumptionEntry.objects.create(centre=centre, date=day, status=status)
+
+    # --- daily entry ---
+    def test_nothing_is_sent_until_the_reminders_are_switched_on(self):
+        self.assertFalse(self.Settings.get().entry_reminders)
+        self.assertEqual(self.check(self.at(21))[:2], (0, 0))
+        self.assertEqual(Notification.objects.count(), 0)
+
+    def test_the_centre_staff_are_reminded_once_after_the_hour(self):
+        self.on(entry_reminders=True, stock_alerts=False)
+        self.assertEqual(self.check(self.at(17))[:2], (0, 0))                        # too early
+        self.assertEqual(self.check(self.at(18))[0], 2)                              # two centres missing
+        self.assertEqual(self.titles(self.staff_gen), ["Daily entry still missing: Rem General"])
+        self.assertEqual(self.titles(self.staff_can), ["Daily entry still missing: Rem Cancer"])
+        self.assertEqual(len(self.titles(self.staff_all)), 2)                        # no centre assigned: both
+        for quiet in (self.fixer, self.stocker, self.admin):
+            self.assertEqual(self.titles(quiet), [], quiet.username)
+        self.assertEqual(self.check(self.at(18)), (0, 0, 0))                         # same day: nothing again
+        self.assertEqual(self.check(self.at(19))[:2], (0, 0))
+
+    def test_a_centre_that_has_submitted_or_is_being_fixed_is_not_reminded(self):
+        self.on(entry_reminders=True, stock_alerts=False)
+        self.entry(self.gen)
+        self.entry(self.can, status="unlocked")                                      # waiting for its fix
+        self.assertEqual(self.check(self.at(19))[:2], (0, 0))
+        self.assertEqual(Notification.objects.count(), 0)
+
+    def test_the_people_who_correct_entries_get_one_summary_later(self):
+        self.on(entry_reminders=True, stock_alerts=False)
+        self.check(self.at(18))
+        self.assertEqual(self.check(self.at(19))[1], 0)                              # before the summary hour
+        self.entry(self.can)                                                         # the Cancer centre submits
+        self.assertEqual(self.check(self.at(20))[1], 1)
+        for user in (self.fixer, self.admin):
+            titles = self.titles(user)
+            self.assertEqual(titles, ["1 centre without today's daily entry"], user.username)
+        body = Notification.objects.filter(user=self.fixer).get().body
+        self.assertIn("Rem General", body)
+        self.assertNotIn("Rem Cancer", body)
+        self.assertEqual(self.titles(self.staff_gen)[-1], "Daily entry still missing: Rem General")
+        self.assertEqual(self.check(self.at(21))[1], 0)                              # only once a day
+
+    def test_sundays_are_skipped_unless_allowed(self):
+        self.on(entry_reminders=True, stock_alerts=False)
+        self.assertEqual(self.check(self.at(19, day=27))[:2], (0, 0))               # 27 Dec 2026 is a Sunday
+        self.on(skip_sundays=False)
+        self.assertEqual(self.check(self.at(19, day=27))[0], 2)
+
+    def test_the_next_day_starts_again_and_inactive_centres_are_left_out(self):
+        self.on(entry_reminders=True, stock_alerts=False)
+        self.check(self.at(19))
+        self.assertEqual(self.check(self.at(19, day=23))[0], 2)
+        from .models import ConsumptionCentre
+        ConsumptionCentre.objects.filter(centre=self.can).update(active=False)
+        self.assertEqual(self.check(self.at(19, day=24))[0], 1)
+
+    # --- stock ---
+    def stock_up(self, item, qty, centre=None, kind="opening"):
+        self.Move.objects.create(item=item, kind=kind, qty=Decimal(qty), centre=centre, date=date(2026, 12, 1))
+
+    def test_low_and_negative_stock_is_announced_once_to_the_stock_team(self):
+        self.on(entry_reminders=False)
+        mannitol = self.Item.objects.get(name="Mannitol")
+        mannitol.reorder_level = Decimal(500)
+        mannitol.save()
+        self.stock_up(mannitol, 300, self.gen)                                       # under its reorder level
+        self.stock_up(self.Item.objects.get(name="Gastro Oral"), -40, self.can, kind="adjust")   # below zero
+        self.assertEqual(self.check(self.at(8))[2], 0)                              # before the hour
+        self.assertEqual(self.check(self.at(9))[2], 2)
+        for user in (self.stocker, self.admin):
+            self.assertEqual(self.titles(user), ["Stock needs attention: 2 items"], user.username)
+        body = Notification.objects.filter(user=self.stocker).get().body
+        self.assertIn("Gastro Oral at Rem Cancer: -40 ml (below zero)", body)
+        self.assertIn("Mannitol at Rem General: 300 ml (at or under the reorder level of 500 ml)", body)
+        for quiet in (self.seer, self.fixer, self.staff_gen):
+            self.assertEqual(self.titles(quiet), [], quiet.username)
+        self.assertEqual(self.check(self.at(10))[2], 0)                             # once a day
+        self.assertEqual(self.check(self.at(9, day=23))[2], 0)                      # same state tomorrow: quiet
+
+    def test_a_worse_state_or_a_second_dip_is_announced_again(self):
+        mannitol = self.Item.objects.get(name="Mannitol")
+        mannitol.reorder_level = Decimal(500)
+        mannitol.save()
+        self.stock_up(mannitol, 300, self.gen)
+        self.check(self.at(9))
+        self.stock_up(mannitol, -400, self.gen, kind="adjust")                      # now -100: worse
+        self.assertEqual(self.check(self.at(9, day=23))[2], 1)
+        self.assertIn("below zero", Notification.objects.filter(user=self.stocker).latest("pk").body)
+        self.stock_up(mannitol, 2000, self.gen, kind="adjust")                      # recovered
+        self.assertEqual(self.check(self.at(9, day=24))[2], 0)
+        self.stock_up(mannitol, -1900, self.gen, kind="adjust")                     # low again
+        self.assertEqual(self.check(self.at(9, day=25))[2], 1)
+
+    def test_healthy_inactive_or_unwatched_stock_is_not_announced(self):
+        mannitol = self.Item.objects.get(name="Mannitol")
+        self.stock_up(mannitol, 300, self.gen)                                       # no reorder level: fine while positive
+        unused = self.Item.objects.get(name="Gastro Oral")
+        unused.active = False
+        unused.save()
+        self.stock_up(unused, -5, self.gen, kind="adjust")                           # inactive item
+        from .models import Centre
+        other = Centre.objects.create(name="Not in consumption", code="NIC", active=True)
+        self.stock_up(mannitol, -900, other, kind="adjust")                          # a centre that is not set up
+        self.assertEqual(self.check(self.at(9))[2], 0)
+        self.assertEqual(Notification.objects.count(), 0)
+
+    def test_stock_alerts_can_be_switched_off(self):
+        self.on(stock_alerts=False)
+        self.stock_up(self.Item.objects.get(name="Mannitol"), -5, self.gen, kind="adjust")
+        self.assertEqual(self.check(self.at(9))[2], 0)
+
+    # --- worker and settings page ---
+    def test_the_worker_checks_every_round_and_survives_a_failure(self):
+        from . import worker
+        with mock.patch("tickets.consumption_alerts.consumption_checks", return_value=(0, 0, 0)) as m:
+            w = worker.Worker()
+            w.round()
+            w.round()
+        self.assertEqual(m.call_count, 2)
+        with mock.patch("tickets.consumption_alerts.consumption_checks", side_effect=RuntimeError("boom")):
+            worker.Worker().round()                                                  # logged, not raised
+
+    def test_only_administrators_open_the_settings_and_they_are_checked(self):
+        self.client.force_login(self.fixer)
+        self.assertEqual(self.client.get(reverse("consumption_reminder_settings")).status_code, 403)
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(reverse("consumption_reminder_settings")).status_code, 200)
+        for bad in ({"entry_hour": "24"}, {"escalate_hour": "-1"}, {"stock_hour": "x"}, {"entry_hour": "20", "escalate_hour": "18"}):
+            data = {"entry_hour": "18", "escalate_hour": "20", "stock_hour": "9", "entry_reminders": "on"} | bad
+            self.assertTrue(self.client.post(reverse("consumption_reminder_settings"), data).context["errors"], bad)
+        self.assertFalse(self.Settings.get().entry_reminders)
+        self.client.post(reverse("consumption_reminder_settings"), {
+            "entry_hour": "17", "escalate_hour": "21", "stock_hour": "8", "entry_reminders": "on", "stock_alerts": "on"})
+        cfg = self.Settings.get()
+        self.assertEqual((cfg.entry_reminders, cfg.entry_hour, cfg.escalate_hour, cfg.stock_hour, cfg.skip_sundays),
+                         (True, 17, 21, 8, False))
+        from .models import ConsumptionLog
+        self.assertTrue(ConsumptionLog.objects.filter(action="Setup", text__startswith="Reminder settings saved").exists())
+
+    def test_the_reminders_button_is_for_administrators(self):
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(reverse("consumption_home")), reverse("consumption_reminder_settings"))
+        self.client.force_login(self.fixer)
+        self.assertNotContains(self.client.get(reverse("consumption_home")), reverse("consumption_reminder_settings"))

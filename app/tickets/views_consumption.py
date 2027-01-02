@@ -566,3 +566,38 @@ def consumption_setup(request):
     return render(request, "consumption_setup.html", {
         "sections": sections, "mods": mods, "ccs": ccs, "free_centres": free,
         "stock_items": StockItem.objects.filter(active=True)})
+
+
+@admin_only
+def consumption_reminder_settings(request):
+    from .models import ConsumptionSettings
+    cfg = ConsumptionSettings.get()
+    errors = []
+    if request.method == "POST":
+        p = request.POST
+
+        def hour(name, current):
+            try:
+                v = int(p.get(name, ""))
+                if not 0 <= v <= 23:
+                    raise ValueError
+                return v
+            except ValueError:
+                errors.append("Hours are whole numbers from 0 to 23.")
+                return current
+        entry_hour, escalate_hour, stock_hour = hour("entry_hour", cfg.entry_hour), hour("escalate_hour", cfg.escalate_hour), \
+            hour("stock_hour", cfg.stock_hour)
+        if not errors and escalate_hour < entry_hour:
+            errors.append("The summary for the people who correct entries cannot come before the reminder to the centres.")
+        if not errors:
+            cfg.entry_reminders = p.get("entry_reminders") == "on"
+            cfg.skip_sundays = p.get("skip_sundays") == "on"
+            cfg.stock_alerts = p.get("stock_alerts") == "on"
+            cfg.entry_hour, cfg.escalate_hour, cfg.stock_hour = entry_hour, escalate_hour, stock_hour
+            cfg.save()
+            _log(request.user, "Setup", text="Reminder settings saved: daily entry "
+                 + (f"from {entry_hour}:00, summary from {escalate_hour}:00" if cfg.entry_reminders else "off")
+                 + "; stock alerts " + (f"from {stock_hour}:00" if cfg.stock_alerts else "off"), label="Setup")
+            messages.success(request, "Reminder settings saved.")
+            return redirect("consumption_reminder_settings")
+    return render(request, "consumption_reminders.html", {"cfg": cfg, "errors": errors})

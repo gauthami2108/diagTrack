@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% load dt %}
+{% block title %}Reminders{% endblock %}
+{% block content %}
+<div class="page-head"><div><h1>Reminders</h1>
+  <p class="sub">Reminders go out through the bell and your other alert channels, and are checked by the background service every minute. Each reminder is sent once.</p></div>
+  <div class="head-actions"><a class="btn" href="{% url 'consumption_home' %}">Daily consumption</a></div></div>
+{% if errors %}<div class="callout callout-bad" role="alert">{% icon 'circle-alert' %}<div><ul>{% for x in errors %}<li>{{ x }}</li>{% endfor %}</ul></div></div>{% endif %}
+<form class="form-card" method="post" novalidate>{% csrf_token %}
+  <h3 class="kv-h">Daily entry</h3>
+  <label class="check-pill"><input type="checkbox" name="entry_reminders" {% if cfg.entry_reminders %}checked{% endif %}><span>Remind a centre's staff when its daily entry is missing</span></label>
+  <div class="field-row">
+    <label class="field"><span>Remind the centre from this hour</span><input type="number" name="entry_hour" min="0" max="23" value="{{ cfg.entry_hour }}"><small class="muted">24-hour clock: 18 is 6 pm. Goes to people with Daily entry permission for that centre.</small></label>
+    <label class="field"><span>Tell the people who correct entries from this hour</span><input type="number" name="escalate_hour" min="0" max="23" value="{{ cfg.escalate_hour }}"><small class="muted">One summary of the centres still missing, to administrators and people with Correct entries.</small></label></div>
+  <label class="check-pill"><input type="checkbox" name="skip_sundays" {% if cfg.skip_sundays %}checked{% endif %}><span>No reminders on Sundays</span></label>
+  <p class="sub">An entry that has been unlocked for a fix counts as submitted, so nobody is reminded about it. Turn this on when the centres have started using Daily consumption.</p>
+  <h3 class="kv-h">Stock</h3>
+  <label class="check-pill"><input type="checkbox" name="stock_alerts" {% if cfg.stock_alerts %}checked{% endif %}><span>Tell the stock team when an item is low or below zero</span></label>
+  <label class="field"><span>Check the stock once a day, from this hour</span><input type="number" name="stock_hour" min="0" max="23" value="{{ cfg.stock_hour }}"><small class="muted">One message lists every item that is at or under its reorder level or below zero. An item is announced again only if it gets worse, or runs low again after it has recovered. Goes to administrators and people with Stock manage.</small></label>
+  <div class="form-foot"><button class="btn btn-primary" type="submit">Save</button></div>
+</form>
+{% endblock %}

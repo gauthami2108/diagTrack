@@ -1566,3 +1566,47 @@ class SalaryRevision(models.Model):
 
     class Meta:
         ordering = ["-effective_date", "-pk"]
+
+
+class ConsumptionSettings(models.Model):
+    """One row: when to remind centres about the daily entry, and when to warn about low stock."""
+    entry_reminders = models.BooleanField(default=False, help_text="Remind a centre's staff when its daily entry is missing.")
+    entry_hour = models.PositiveSmallIntegerField(default=18, help_text="Remind from this hour of the day (0 to 23).")
+    escalate_hour = models.PositiveSmallIntegerField(
+        default=20, help_text="From this hour, tell the people who correct entries which centres are still missing.")
+    skip_sundays = models.BooleanField(default=True, help_text="No reminders on Sundays.")
+    stock_alerts = models.BooleanField(default=True, help_text="Tell the stock team when an item is low or below zero.")
+    stock_hour = models.PositiveSmallIntegerField(default=9, help_text="Check the stock once a day, from this hour.")
+    stock_checked_on = models.DateField(null=True, blank=True, editable=False)
+
+    @classmethod
+    def get(cls):
+        return cls.objects.first() or cls.objects.create()
+
+
+class ConsumptionReminder(models.Model):
+    """A reminder already sent for a centre on a day, so that nobody is reminded twice."""
+    STAFF, MANAGER = "staff", "manager"
+    centre = models.ForeignKey(Centre, on_delete=models.CASCADE, related_name="+")
+    date = models.DateField()
+    stage = models.CharField(max_length=8)
+    sent_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["centre", "date", "stage"], name="one_consumption_reminder")]
+
+
+class StockAlert(models.Model):
+    """An item at a place that the stock team has been told about, with the state it was in (low or neg).
+
+    It is removed when the stock recovers, so the next time it runs low the team is told again."""
+    item = models.ForeignKey(StockItem, on_delete=models.CASCADE, related_name="+")
+    centre = models.ForeignKey(Centre, null=True, blank=True, on_delete=models.CASCADE, related_name="+")
+    state = models.CharField(max_length=4)
+    notified_on = models.DateField()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["item", "centre"], name="one_stock_alert_per_place"),
+            models.UniqueConstraint(fields=["item"], condition=models.Q(centre__isnull=True), name="one_stock_alert_at_ho"),
+        ]
